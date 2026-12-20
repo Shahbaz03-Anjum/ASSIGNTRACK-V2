@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'assigntrack-features-'));
+Object.assign(process.env, { DATA_DIR: path.join(tmp, 'data'), UPLOAD_DIR: path.join(tmp, 'uploads'), LOGIN_MAX_ATTEMPTS: '50', SMTP_HOST: 'smtp.test.invalid' });
+delete process.env.NODE_ENV;
+
+let server;
+let base;
+const call = async (method, url, { token, body } = {}) => {
+  const response = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const text = await response.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = { text }; }
+  return { status: response.status, data };
+};
+const login = async (email, password) => (await call('POST', '/api/auth/login', { body: { email, password } })).data.token;
+let admin; let faculty; let student; let assignmentId; let subjectId;
+
+before(async () => {
+  const { default: app } = await import('../index.js');
+  server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+  admin = await login('admin@aiktc.ac.in', 'Admin@123');
+  faculty = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123');
+  student = await login('24bit14@aiktc.ac.in', 'Student@123');
+  subjectId = (await call('GET', '/api/faculty/subjects', { token: faculty })).data.subjects[0].id;
+});
+after(() => { server.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+const quiz = () => ({
+  title: 'Quiz one', subjectId, deadline: new Date(Date.now() + 3 * 86400000).toISOString(), maximumMarks: 2, estimatedHours: 1.5,
+  questions: [1, 2].map((n) => ({ questionText: `Q${n}`, type: 'MCQ', options: ['a', 'b', 'c', 'd'], correctAnswer: 'A', marks: 1 })),
+  studentIds: ['u_student'],
+});
+
+describe('MCQ marks, notifications and seen tracking', () => {
+  it('hides auto-graded MCQ marks from students but not from faculty', async () => {
+    const created = await call('POST', '/api/faculty/assignments', { token: faculty, body: quiz() });
+    assert.equal(created.status, 201);
+    assignmentId = created.data.assignment.id;
+    const notices = (await call('GET', '/api/students/dashboard', { token: student })).data.notifications;
+    assert.ok(notices.some((item) => item.title === 'New assignment posted' && !item.read));
+
+    const detail = await call('GET', `/api/students/assignments/${assignmentId}`, { token: student });
+    assert.equal(detail.status, 200);
+    const seen = await call('GET', `/api/faculty/seen/assignment/${assignmentId}`, { token: faculty });
+    assert.equal(seen.data.seen, 1);
+
+    const questions = created.data.assignment.questions;
+    const submit = await call('POST', `/api/students/assignments/${assignmentId}/quiz-submit`, { token: student, body: { answers: Object.fromEntries(questions.map((q) => [q.id, 'A'])) } });
+    assert.equal(submit.status, 201);
+    assert.equal(submit.data.submission.marks, undefined);
+    assert.equal(submit.data.submission.marksHidden, true);
+    const dash = (await call('GET', '/api/students/dashboard', { token: student })).data;
+    const mine = dash.submissions.find((item) => item.assignmentId === assignmentId);
+    assert.equal(mine.marks, undefined);
+    assert.equal(mine.status, 'submitted');
+    const grades = (await call('GET', '/api/students/grades', { token: student })).data.grades;
+    assert.ok(!grades.some((item) => item.assignmentId === assignmentId));
+    const facultyView = (await call('GET', '/api/faculty/submissions', { token: faculty })).data.submissions.find((item) => item.assignmentId === assignmentId);
+    assert.equal(facultyView.marks, 2);
+  });
+
+  it('notifies students when faculty edits an assignment', async () => {
+    const before = (await call('GET', '/api/notifications', { token: student })).data.notifications.length;
+    const update = await call('PUT', `/api/faculty/assignments/${assignmentId}`, { token: faculty, body: { title: 'Quiz one (revised)' } });
+    assert.equal(update.status, 200);
+    const after = (await call('GET', '/api/notifications', { token: student })).data.notifications;
+    assert.equal(after.length, before + 1);
+    assert.equal(after.at(-1).title, 'Assignment updated');
+  });
+
+  it('targets announcements by year', async () => {
+    const wrong = await call('POST', '/api/faculty/announcements', { token: faculty, body: { subjectId, title: 'Hi', message: 'FY only', targetYears: ['FY'] } });
+    assert.equal(wrong.status, 400);
+    const year = (await call('GET', '/api/students/profile', { token: student })).data.user.academicYear;
+    const ok = await call('POST', '/api/faculty/announcements', { token: faculty, body: { subjectId, title: 'Hello', message: 'For you', targetYears: [year] } });
+    assert.equal(ok.status, 201);
+    const mine = (await call('GET', '/api/students/announcements', { token: student })).data.announcements;
+    assert.ok(mine.some((item) => item.title === 'Hello'));
+    const list = (await call('GET', '/api/faculty/announcements', { token: faculty })).data.announcements;
+    assert.deepEqual(list.find((item) => item.title === 'Hello').seen, { seen: 1, total: 2 });
+  });
+});
+
+describe('profile picture and planner', () => {
+  it('stores and removes an avatar, rejects bad data', async () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    assert.equal((await call('PUT', '/api/profile/avatar', { token: student, body: { avatar: png } })).data.user.avatar, png);
+    assert.equal((await call('PUT', '/api/profile/avatar', { token: student, body: { avatar: 'data:text/html;base64,AAAA' } })).status, 400);
+    assert.equal((await call('PUT', '/api/profile/avatar', { token: student, body: { avatar: null } })).data.user.avatar, undefined);
+  });
+  it('plans work', async () => {
+    const start = (await call('GET', '/api/students/planner', { token: student })).data;
+    assert.ok(Array.isArray(start.items));
+    const create = await call('POST', '/api/faculty/assignments', { token: faculty, body: { ...quiz(), title: 'Planner task', estimatedHours: 4 } });
+    const planId = create.data.assignment.id;
+    const date = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const saved = await call('PUT', `/api/students/planner/${planId}`, { token: student, body: { plannedDate: date, hours: 2 } });
+    assert.deepEqual(saved.data.items.find((item) => item.assignmentId === planId).plans, [{ date, hours: 2 }]);
+    const date2 = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+    const split = (await call('PUT', `/api/students/planner/${planId}`, { token: student, body: { plannedDate: date2, hours: 1.5 } })).data.items.find((item) => item.assignmentId === planId);
+    assert.equal(split.plans.length, 2);
+    assert.equal(split.remainingHours, 0.5);
+    const trimmed = (await call('DELETE', `/api/students/planner/${planId}?date=${date}`, { token: student })).data.items.find((item) => item.assignmentId === planId);
+    assert.deepEqual(trimmed.plans, [{ date: date2, hours: 1.5 }]);
+    assert.equal((await call('PUT', `/api/students/planner/${planId}`, { token: student, body: { plannedDate: 'tomorrow', hours: 2 } })).status, 400);
+  });
+});
+
+describe('login lock-out storage', async () => {
+  const { createAttemptLimiter, persistentMap } = await import('../lib/security.js');
+  it('keeps counts in a list that survives a new limiter', () => {
+    const list = [];
+    let saves = 0;
+    const make = () => createAttemptLimiter({ max: 2, attempts: persistentMap(() => list, () => { saves += 1; }) });
+    const first = make();
+    first.fail('k'); first.fail('k');
+    assert.equal(make().blocked('k'), true);
+    assert.ok(saves >= 2);
+    first.clear('k');
+    assert.equal(make().blocked('k'), false);
+  });
+});
+
+describe('admin tools', () => {
+  it('builds graphical report data and CSV exports', async () => {
+    const report = (await call('GET', '/api/admin/reports', { token: admin })).data;
+    assert.equal(report.submissionsPerDay.length, 14);
+    assert.ok(report.totals.students >= 2);
+    const csv = await call('GET', '/api/admin/export/users.csv', { token: admin });
+    assert.match(csv.data.text, /Login ID/);
+    assert.equal((await call('GET', '/api/admin/reports', { token: student })).status, 403);
+  });
+  it('suspends, unsuspends and deletes a student', async () => {
+    const created = await call('POST', '/api/admin/students', { token: admin, body: { batchYear: 2025, departmentId: 'dept_bit', rollFrom: 55, password: 'Temp@12345', name: 'Temp Student' } });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    const user = created.data.created[0];
+    const token = await login(user.email, 'Temp@12345');
+    assert.ok(token);
+    assert.equal((await call('POST', `/api/admin/users/${user.id}/suspend`, { token: admin, body: { reason: 'test' } })).status, 200);
+    assert.equal((await call('GET', '/api/students/dashboard', { token })).status, 401);
+    assert.equal((await call('POST', '/api/auth/login', { body: { email: user.email, password: 'Temp@12345' } })).status, 403);
+    await call('POST', `/api/admin/users/${user.id}/unsuspend`, { token: admin });
+    assert.ok(await login(user.email, 'Temp@12345'));
+    assert.equal((await call('DELETE', `/api/admin/users/${user.id}`, { token: admin })).status, 200);
+    assert.equal((await call('POST', '/api/auth/login', { body: { email: user.email, password: 'Temp@12345' } })).status, 401);
+  });
+  it('maintenance mode blocks non-admins, and logout-all revokes sessions', async () => {
+    await call('PUT', '/api/admin/settings', { token: admin, body: { maintenanceMode: true } });
+    assert.equal((await call('GET', '/api/students/dashboard', { token: student })).status, 503);
+    assert.equal((await call('GET', '/api/admin/dashboard', { token: admin })).status, 200);
+    await call('PUT', '/api/admin/settings', { token: admin, body: { maintenanceMode: false } });
+    assert.equal((await call('GET', '/api/students/dashboard', { token: student })).status, 200);
+    await call('POST', '/api/admin/security/logout-all', { token: admin });
+    assert.equal((await call('GET', '/api/students/dashboard', { token: student })).status, 401);
+    const log = (await call('GET', '/api/admin/audit', { token: await login('admin@aiktc.ac.in', 'Admin@123') })).data.entries;
+    assert.ok(log.some((item) => item.action === 'security.logout-all'));
+  });
+  it('broadcasts a notification', async () => {
+    const token = await login('admin@aiktc.ac.in', 'Admin@123');
+    const sent = await call('POST', '/api/admin/broadcast', { token, body: { title: 'Holiday', message: 'Closed Monday', audience: 'students' } });
+    assert.equal(sent.status, 201);
+    const student2 = await login('24bit14@aiktc.ac.in', 'Student@123');
+    assert.ok((await call('GET', '/api/notifications', { token: student2 })).data.notifications.some((item) => item.title === 'Holiday'));
+  });
+});
+
+describe('question-bank import with real files', () => {
+  const fixtures = path.resolve(path.dirname(new URL(import.meta.url).pathname), 'fixtures');
+  let token;
+  before(async () => { token = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123'); });
+  const upload = async (name) => {
+    const form = new FormData();
+    form.append('file', new Blob([fs.readFileSync(path.join(fixtures, name))]), name);
+    const response = await fetch(`${base}/api/question-banks/import`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+    return { status: response.status, data: await response.json() };
+  };
+  for (const name of ['questions.docx', 'questions.pdf']) {
+    it(`reads MCQs and a long answer from ${name}`, async () => {
+      const { status, data } = await upload(name);
+      assert.equal(status, 200, JSON.stringify(data));
+      assert.equal(data.questions.length, 3);
+      assert.equal(data.questions[0].type, 'MCQ');
+      assert.equal(data.questions[0].correctAnswer, 'B');
+      assert.equal(data.questions[0].marks, 2);
+      assert.equal(data.questions[1].options.length, 4);
+      assert.equal(data.questions[2].type, 'Long Answer');
+    });
+  }
+  it('reads questions from an Excel sheet', async () => {
+    const { status, data } = await upload('questions.xlsx');
+    assert.equal(status, 200, JSON.stringify(data));
+    assert.equal(data.questions.length, 2);
+    assert.equal(data.questions[1].correctAnswer, 'A');
+  });
+  it('rejects a file that is not a real document', async () => {
+    const form = new FormData();
+    form.append('file', new Blob(['not a pdf']), 'fake.pdf');
+    const response = await fetch(`${base}/api/question-banks/import`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+    assert.equal(response.status, 400);
+  });
+});
+
+describe('Email notifications', async () => {
+  const { setMailTransport, mailIdle } = await import('../lib/mailer.js');
+  const sent = [];
+  before(() => setMailTransport(async (mail) => { sent.push(mail); }));
+  after(() => setMailTransport(null));
+
+  it('emails everyone by default, honours opt-out and a custom address', async () => {
+    const studentToken = await login('24bit14@aiktc.ac.in', 'Student@123');
+    const facultyToken = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123');
+    const sub = (await call('GET', '/api/faculty/subjects', { token: facultyToken })).data.subjects[0].id;
+    const announce = (title) => call('POST', '/api/faculty/announcements', { token: facultyToken, body: { subjectId: sub, title, message: 'Body text' } });
+    const toStudent = () => sent.filter((mail) => mail.to === '24bit14@aiktc.ac.in' || mail.to === 'me@example.com');
+
+    await announce('First notice');
+    await mailIdle();
+    assert.equal(toStudent().filter((mail) => /First notice/.test(mail.subject)).length, 1);
+
+    assert.equal((await call('PUT', '/api/profile/email-notifications', { token: studentToken, body: { notifyEmail: 'nope', enabled: true } })).status, 400);
+    const saved = await call('PUT', '/api/profile/email-notifications', { token: studentToken, body: { notifyEmail: 'Me@Example.com', enabled: true } });
+    assert.equal(saved.data.address, 'me@example.com');
+    await announce('Second notice');
+    await mailIdle();
+    assert.ok(sent.some((mail) => mail.to === 'me@example.com' && /Second notice/.test(mail.subject)));
+
+    assert.equal((await call('POST', '/api/profile/email-notifications/test', { token: studentToken })).status, 200);
+
+    const before = sent.length;
+    await call('PUT', '/api/profile/email-notifications', { token: studentToken, body: { notifyEmail: '', enabled: false } });
+    await announce('Third notice');
+    await mailIdle();
+    assert.equal(sent.slice(before).filter((mail) => /Third notice/.test(mail.subject) && (mail.to === 'me@example.com' || mail.to === '24bit14@aiktc.ac.in')).length, 0);
+  });
+});

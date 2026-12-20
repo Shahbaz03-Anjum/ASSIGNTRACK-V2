@@ -1,0 +1,869 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+}
+
+.register-page {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  background: #faf8ff;
+}
+
+
+/* =====================================================
+   LEFT SIDE
+===================================================== */
+
+.register-visual {
+  width: 43%;
+  min-height: 100vh;
+
+  background:
+    radial-gradient(
+      circle at 15% 15%,
+      #ffffff 0%,
+      transparent 28%
+    ),
+    linear-gradient(
+      135deg,
+      #eee5ff,
+      #d8c3ff
+    );
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  overflow: hidden;
+  position: relative;
+}
+
+
+/* Decorative circles */
+
+.register-visual::before {
+  content: "";
+  position: absolute;
+
+  width: 380px;
+  height: 380px;
+
+  border-radius: 50%;
+
+  background: rgba(255, 255, 255, 0.25);
+
+  top: -150px;
+  left: -130px;
+}
+
+.register-visual::after {
+  content: "";
+  position: absolute;
+
+  width: 300px;
+  height: 300px;
+
+  border-radius: 50%;
+
+  background: rgba(126, 76, 204, 0.08);
+
+  bottom: -130px;
+  right: -100px;
+}
+
+
+/* =====================================================
+   LEFT CONTENT
+===================================================== */
+
+.register-visual-content {
+  width: 100%;
+  max-width: 650px;
+
+  min-height: 100vh;
+
+  padding: 25px 35px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  flex-direction: column;
+
+  position: relative;
+  z-index: 2;
+}
+
+
+/* =====================================================
+   COLLEGE BRANDING
+===================================================== */
+
+.college-branding {
+  width: 100%;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  gap: 12px;
+
+  margin-bottom: 10px;
+
+  flex-shrink: 0;
+}
+
+
+/* College logo */
+
+.college-logo {
+  width: 58px;
+  height: 58px;
+
+  object-fit: contain;
+
+  display: block;
+}
+
+
+/* College text */
+
+.college-info {
+  text-align: left;
+}
+
+.college-info h3 {
+  margin: 0;
+
+  color: #342440;
+
+  font-size: 15px;
+
+  font-weight: 800;
+
+  letter-spacing: 0.4px;
+}
+
+.college-info p {
+  margin: 2px 0;
+
+  color: #49355b;
+
+  font-size: 11px;
+
+  font-weight: 700;
+
+  letter-spacing: 0.3px;
+}
+
+.college-info span {
+  display: block;
+
+  color: #74677f;
+
+  font-size: 9px;
+
+  letter-spacing: 0.7px;
+}
+
+
+/* =====================================================
+   ASSIGNTRACK BRANDING
+===================================================== */
+
+.register-logo-area {
+  text-align: center;
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+
+  margin-top: 2px;
+}
+
+
+/* AssignTrack logo */
+
+.register-main-logo {
+  width: 72px;
+  height: 72px;
+
+  object-fit: contain;
+
+  display: block;
+
+  margin: 0 0 -2px 0;
+}
+
+
+/* AssignTrack title */
+
+.register-logo-area h1 {
+  margin: 0;
+
+  color: #7041a8;
+
+  font-size: 38px;
+
+  line-height: 1;
+
+  font-family:
+    "Segoe Print",
+    "Comic Sans MS",
+    cursive;
+
+  font-weight: 700;
+
+  letter-spacing: -1px;
+}
+
+
+/* Subtitle */
+
+.register-logo-area p {
+  margin: 7px 0 0;
+
+  color: #6e6178;
+
+  font-size: 13px;
+
+  line-height: 1.3;
+}
+
+
+/* =====================================================
+   STUDENT IMAGE
+===================================================== */
+
+.register-student-image {
+  width: 330px;
+  height: 275px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  margin: 5px auto;
+
+  flex-shrink: 0;
+}
+
+.register-student-image img {
+  width: 100%;
+  height: 100%;
+
+  object-fit: contain;
+
+  object-position: center;
+
+  mix-blend-mode: multiply;
+}
+
+
+/* =====================================================
+   TAGLINE
+===================================================== */
+
+.register-tagline {
+  text-align: center;
+
+  max-width: 400px;
+
+  margin-top: 0;
+}
+
+.register-tagline h2 {
+  color: #422661;
+
+  font-size: 24px;
+
+  line-height: 1.2;
+
+  margin: 2px 0 6px;
+}
+
+.register-tagline p {
+  color: #74677f;
+
+  line-height: 1.45;
+
+  font-size: 13px;
+
+  margin: 0;
+}
+
+
+/* =====================================================
+   RIGHT FORM
+===================================================== */
+
+.register-form-section {
+  width: 57%;
+
+  min-height: 100vh;
+
+  display: flex;
+
+  justify-content: center;
+
+  align-items: center;
+
+  padding: 25px 40px;
+
+  background: white;
+
+  overflow-y: auto;
+}
+
+
+/* Form card */
+
+.register-card {
+  width: 100%;
+
+  max-width: 540px;
+}
+
+
+/* Heading */
+
+.register-card .form-heading {
+  margin-bottom: 20px;
+}
+
+.register-card .form-heading h2 {
+  margin: 0 0 6px;
+
+  color: #2e2434;
+
+  font-size: 29px;
+}
+
+.register-card .form-heading p {
+  margin: 0;
+
+  color: #8b8090;
+
+  font-size: 13px;
+}
+
+
+/* =====================================================
+   INPUTS
+===================================================== */
+
+.register-input-group {
+  margin-bottom: 13px;
+}
+
+.register-input-group label {
+  display: block;
+
+  margin-bottom: 6px;
+
+  font-size: 13px;
+
+  color: #4c414f;
+
+  font-weight: 600;
+}
+
+.register-input-wrapper {
+  height: 46px;
+
+  border: 1.5px solid #e2dce8;
+
+  border-radius: 11px;
+
+  display: flex;
+
+  align-items: center;
+
+  background: white;
+
+  transition: 0.2s;
+}
+
+.register-input-wrapper:focus-within {
+  border-color: #8b52cc;
+
+  box-shadow:
+    0 0 0 4px
+    rgba(139, 82, 204, 0.08);
+}
+
+.register-input-icon {
+  margin-left: 13px;
+
+  display: flex;
+
+  align-items: center;
+
+  color: #8b8191;
+
+  flex-shrink: 0;
+}
+
+.register-input-wrapper input {
+  height: 100%;
+
+  flex: 1;
+
+  border: none;
+
+  outline: none;
+
+  padding: 0 10px;
+
+  background: transparent;
+
+  font-size: 13px;
+
+  color: #302637;
+}
+
+.register-input-wrapper select {
+  width: 100%;
+  height: 100%;
+  flex: 1;
+  border: none;
+  outline: none;
+  padding: 0 10px;
+  background: transparent;
+  font: 400 13px 'DM Sans', sans-serif;
+  color: #302637;
+}
+
+.register-input-wrapper input::placeholder {
+  color: #aaa2af;
+}
+
+
+/* Eye */
+
+.register-eye {
+  background: none;
+
+  border: none;
+
+  cursor: pointer;
+
+  margin-right: 10px;
+
+  padding: 0;
+
+  display: flex;
+
+  align-items: center;
+
+  color: #8b8191;
+}
+
+.register-eye:hover {
+  color: #7041a8;
+}
+
+
+/* Small username text */
+
+.register-input-group small {
+  display: block;
+
+  color: #9c939f;
+
+  margin-top: 4px;
+
+  font-size: 10px;
+}
+
+
+/* =====================================================
+   PASSWORD RULES
+===================================================== */
+
+.password-rules {
+  margin-top: 7px;
+
+  display: flex;
+
+  flex-wrap: wrap;
+
+  gap: 4px 13px;
+}
+
+.password-rules p {
+  margin: 0;
+
+  color: #a49aa7;
+
+  font-size: 10px;
+}
+
+.password-rules p.valid {
+  color: #4d9b68;
+}
+
+
+/* =====================================================
+   ERROR
+===================================================== */
+
+.register-error {
+  background: #fff0f0;
+
+  border: 1px solid #ffcaca;
+
+  color: #c53c3c;
+
+  padding: 9px 12px;
+
+  border-radius: 9px;
+
+  font-size: 12px;
+
+  margin: 10px 0;
+
+  display: flex;
+
+  align-items: center;
+
+  gap: 8px;
+}
+
+.register-error svg {
+  flex-shrink: 0;
+}
+
+
+/* =====================================================
+   BUTTON
+===================================================== */
+
+.register-button {
+  width: 100%;
+
+  height: 49px;
+
+  border: none;
+
+  border-radius: 12px;
+
+  background:
+    linear-gradient(
+      135deg,
+      #8c4dcc,
+      #67329b
+    );
+
+  color: white;
+
+  font-weight: 700;
+
+  font-size: 14px;
+
+  cursor: pointer;
+
+  margin-top: 5px;
+
+  box-shadow:
+    0 8px 20px
+    rgba(109, 55, 157, 0.2);
+
+  transition: 0.2s;
+}
+
+.register-button:hover {
+  transform: translateY(-2px);
+
+  box-shadow:
+    0 11px 25px
+    rgba(109, 55, 157, 0.28);
+}
+
+
+/* =====================================================
+   LOGIN LINK
+===================================================== */
+
+.already-account {
+  text-align: center;
+
+  font-size: 12px;
+
+  color: #817783;
+
+  margin-top: 17px;
+}
+
+.already-account button {
+  border: none;
+
+  background: none;
+
+  color: #7443ad;
+
+  font-weight: 700;
+
+  cursor: pointer;
+
+  margin-left: 5px;
+}
+
+
+/* =====================================================
+   ICONS
+===================================================== */
+
+.professional-icon {
+  display: inline-flex;
+
+  vertical-align: middle;
+
+  color: #7041a8;
+
+  margin-left: 3px;
+}
+
+.popup-professional-icon {
+  display: inline-flex;
+
+  vertical-align: middle;
+
+  color: #7040a7;
+}
+
+
+/* =====================================================
+   SUCCESS POPUP
+===================================================== */
+
+.register-popup-overlay {
+  position: fixed;
+
+  inset: 0;
+
+  background:
+    rgba(42, 24, 57, 0.45);
+
+  backdrop-filter: blur(6px);
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  z-index: 1000;
+}
+
+.register-success-popup {
+  width: 390px;
+
+  background: white;
+
+  border-radius: 24px;
+
+  padding: 35px;
+
+  text-align: center;
+
+  box-shadow:
+    0 25px 80px
+    rgba(48, 27, 65, 0.25);
+
+  animation:
+    registerPopup 0.3s ease;
+}
+
+.register-success-circle {
+  width: 68px;
+  height: 68px;
+
+  margin: 0 auto 16px;
+
+  border-radius: 50%;
+
+  background: #eadcff;
+
+  color: #7040a7;
+
+  display: flex;
+
+  align-items: center;
+  justify-content: center;
+
+  font-size: 34px;
+
+  font-weight: bold;
+}
+
+.register-success-popup h2 {
+  color: #302238;
+
+  margin: 0 0 10px;
+}
+
+.register-success-popup p {
+  color: #817589;
+
+  font-size: 13px;
+
+  line-height: 1.5;
+}
+
+.register-loading {
+  width: 100%;
+
+  height: 4px;
+
+  background: #e8ddf5;
+
+  border-radius: 5px;
+
+  margin-top: 20px;
+
+  overflow: hidden;
+}
+
+.register-loading::after {
+  content: "";
+
+  display: block;
+
+  height: 100%;
+
+  width: 0;
+
+  background: #7743ad;
+
+  animation:
+    registerLoading 2s linear forwards;
+}
+
+
+/* =====================================================
+   ANIMATIONS
+===================================================== */
+
+@keyframes registerLoading {
+
+  from {
+    width: 0;
+  }
+
+  to {
+    width: 100%;
+  }
+
+}
+
+@keyframes registerPopup {
+
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+}
+
+
+/* =====================================================
+   TABLET / SMALL SCREEN
+===================================================== */
+
+@media (max-width: 1100px) {
+
+  .register-visual {
+    width: 45%;
+  }
+
+  .register-form-section {
+    width: 55%;
+    padding: 25px;
+  }
+
+  .register-main-logo {
+    width: 65px;
+    height: 65px;
+  }
+
+  .register-logo-area h1 {
+    font-size: 34px;
+  }
+
+  .register-student-image {
+    width: 290px;
+    height: 245px;
+  }
+
+}
+
+
+/* =====================================================
+   MOBILE
+===================================================== */
+
+@media (max-width: 900px) {
+
+  .register-page {
+    min-height: 100vh;
+  }
+
+  .register-visual {
+    display: none;
+  }
+
+  .register-form-section {
+    width: 100%;
+
+    min-height: 100vh;
+
+    padding: 25px 20px;
+
+    align-items: flex-start;
+
+    overflow-y: auto;
+  }
+
+  .register-card {
+    margin: 20px auto;
+  }
+
+}
+
+
+/* =====================================================
+   SMALL MOBILE
+===================================================== */
+
+@media (max-width: 500px) {
+
+  .register-form-section {
+    padding: 18px 15px;
+  }
+
+  .register-card {
+    margin: 10px auto;
+  }
+
+  .register-card .form-heading h2 {
+    font-size: 25px;
+  }
+
+  .register-success-popup {
+    width: calc(100% - 40px);
+  }
+
+}

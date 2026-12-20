@@ -1,0 +1,370 @@
+import express from 'express';
+import { PDFParse } from 'pdf-parse';
+import mammoth from 'mammoth';
+import fs from 'node:fs';
+import path from 'node:path';
+import { uploadDir } from '../lib/config.js';
+import { allow, auth, fail, findUser, publicUser } from '../lib/http.js';
+import { db, id, now, save } from '../lib/store.js';
+import { audit } from '../lib/audit.js';
+import { notify, seenReport } from '../lib/notify.js';
+import { marksHidden } from '../lib/visibility.js';
+import { ensureSubmissionFile, subjectFor, assignmentView, normalizeQuestion, validateQuestions, parseQuestionBank, parseExcelQuestionBank, upload } from '../lib/views.js';
+
+const app = express.Router();
+
+app.get('/api/faculty/dashboard', auth, allow('faculty'), (req, res) => {
+  const assignments = db.assignments.filter((item) => item.facultyId === req.user.id);
+  const submissions = db.submissions
+    .filter((item) => assignments.some((a) => a.id === item.assignmentId))
+    .map((item) => {
+      const submission = ensureSubmissionFile(item);
+      return {
+        ...submission,
+        assignment: db.assignments.find((assignment) => assignment.id === submission.assignmentId),
+        student: publicUser(findUser(submission.studentId)),
+      };
+    });
+  res.json({
+    user: publicUser(findUser(req.user.id)),
+    assignments: assignments.map((item) => assignmentView(item)),
+    submissions,
+    stats: {
+      assignments: assignments.length,
+      students: new Set(assignments.flatMap((item) => item.studentIds)).size,
+      pending: submissions.filter((item) => item.status === 'submitted').length,
+      graded: submissions.filter((item) => item.status === 'graded').length,
+      upcoming: assignments.filter((item) => new Date(item.deadline) > Date.now()).length,
+    },
+    notifications: db.notifications.filter((item) => item.recipientId === req.user.id),
+  });
+});
+app.post('/api/faculty/announcements', auth, allow('faculty'), (req, res) => {
+  const subject = subjectFor(req.body.subjectId);
+  if (!subject || subject.facultyId !== req.user.id || !req.body.title || !req.body.message)
+    return fail(res, 400, 'Choose an assigned subject and provide announcement details.');
+  const targetYears = (Array.isArray(req.body.targetYears) ? req.body.targetYears : []).filter((year) => ['FY', 'SY', 'TY'].includes(year));
+  const recipients = (subject.studentIds || []).filter((studentId) => !targetYears.length || targetYears.includes(findUser(studentId)?.academicYear));
+  if (!recipients.length) return fail(res, 400, 'No students in that subject belong to the selected year(s).');
+  const announcement = {
+    id: id('announcement'),
+    facultyId: req.user.id,
+    subjectId: subject.id,
+    title: String(req.body.title).trim(),
+    message: String(req.body.message).trim(),
+    targetYears,
+    createdAt: now(),
+  };
+  db.announcements.push(announcement);
+  notify(recipients, { title: announcement.title, message: announcement.message, type: 'announcement', link: '/student/notifications', ref: { type: 'announcement', id: announcement.id } });
+  audit(findUser(req.user.id), 'announcement.create', `${announcement.title} → ${targetYears.join(', ') || 'all years'}`);
+  save();
+  res.status(201).json({ announcement });
+});
+app.get('/api/faculty/announcements', auth, allow('faculty'), (req, res) =>
+  res.json({
+    announcements: db.announcements
+      .filter((item) => item.facultyId === req.user.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((item) => { const report = seenReport('announcement', item.id); return { ...item, seen: { seen: report.seen, total: report.total } }; }),
+  }),
+);
+app.get('/api/faculty/doubts', auth, allow('faculty'), (req, res) =>
+  res.json({
+    doubts: db.doubts
+      .filter((item) => item.facultyId === req.user.id)
+      .map((item) => {
+        const assignment = db.assignments.find((candidate) => candidate.id === item.assignmentId);
+        const questionIndex = assignment?.questions?.findIndex((question) => question.id === item.questionId) ?? -1;
+        return {
+          ...item,
+          questionNumber: questionIndex >= 0 ? questionIndex + 1 : null,
+          questionText: questionIndex >= 0 ? assignment.questions[questionIndex].questionText : '',
+          student: publicUser(findUser(item.studentId)),
+          assignment,
+        };
+      }),
+  }),
+);
+app.patch('/api/faculty/doubts/:id', auth, allow('faculty'), (req, res) => {
+  const doubt = db.doubts.find((item) => item.id === req.params.id && item.facultyId === req.user.id);
+  if (!doubt || !req.body.reply) return fail(res, 400, 'A reply is required.');
+  Object.assign(doubt, {
+    reply: String(req.body.reply).trim(),
+    status: req.body.status === 'resolved' ? 'resolved' : 'answered',
+    repliedAt: now(),
+  });
+  db.notifications.push({
+    id: id('notification'),
+    recipientId: doubt.studentId,
+    title: 'Faculty replied to your doubt',
+    message: doubt.reply,
+    type: 'doubt',
+    read: false,
+    createdAt: now(),
+    link: '/student/notifications',
+  });
+  save();
+  res.json({ doubt });
+});
+app.get('/api/faculty/assignments', auth, allow('faculty'), (req, res) =>
+  res.json({ assignments: db.assignments.filter((item) => item.facultyId === req.user.id).map((item) => assignmentView(item)) }),
+);
+app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => {
+  const {
+    title,
+    subjectId,
+    description,
+    instructions,
+    deadline,
+    maximumMarks,
+    studentIds,
+    targetClass,
+    allowedFileTypes,
+    maxFileSize,
+    attemptsAllowed,
+    questions,
+    estimatedHours,
+  } = req.body;
+  if (!title || !subjectId || !deadline || !maximumMarks)
+    return fail(res, 400, 'Title, subject, deadline, and maximum marks are required.');
+  const subject = subjectFor(subjectId);
+  if (!subject || !subject.active || subject.facultyId !== req.user.id)
+    return fail(res, 403, 'You can only create assignments for your assigned subjects.');
+  const questionError = validateQuestions(questions, maximumMarks);
+  if (questionError) return fail(res, 400, questionError);
+  const classSemesters =
+    targetClass === 'FY' ? ['I', 'II'] : targetClass === 'SY' ? ['III', 'IV'] : targetClass === 'TY' ? ['V', 'VI'] : null;
+  const classStudents = classSemesters
+    ? db.users.filter((user) => user.role === 'student' && classSemesters.includes(String(user.semester || '').toUpperCase()))
+    : [];
+  const students = classSemesters
+    ? classStudents.map((student) => student.id)
+    : Array.isArray(studentIds) && studentIds.length
+      ? studentIds
+      : subject.studentIds || [];
+  if (
+    students.some((studentId) => {
+      const student = findUser(studentId);
+      return !student || student.role !== 'student';
+    })
+  )
+    return fail(res, 400, 'Assigned students must be valid student accounts.');
+  const assignment = {
+    id: id('assignment'),
+    title,
+    subjectId,
+    description: description || '',
+    instructions: instructions || '',
+    deadline,
+    maximumMarks: Number(maximumMarks),
+    facultyId: req.user.id,
+    targetClass: targetClass || 'all',
+    studentIds: students,
+    questions: questions.map(normalizeQuestion),
+    allowedFileTypes: allowedFileTypes || ['pdf', 'docx', 'zip'],
+    maxFileSize: Number(maxFileSize || 10),
+    attemptsAllowed: Number(attemptsAllowed || 1),
+    estimatedHours: Math.min(100, Math.max(0, Number(estimatedHours) || 0)),
+    resources: [],
+    active: true,
+    createdAt: now(),
+    updatedAt: now(),
+  };
+  db.assignments.push(assignment);
+  notify(students, { title: 'New assignment posted', message: `${title} has been assigned to you.`, type: 'assignment', link: `/student/assignments/${assignment.id}`, ref: { type: 'assignment', id: assignment.id } });
+  save();
+  res.status(201).json({ assignment: assignmentView(assignment) });
+});
+app.put('/api/faculty/assignments/:id', auth, allow('faculty'), (req, res) => {
+  const assignment = db.assignments.find((item) => item.id === req.params.id && item.facultyId === req.user.id);
+  if (!assignment) return fail(res, 404, 'Assignment not found.');
+  const subject = subjectFor(req.body.subjectId || assignment.subjectId);
+  if (!subject || subject.facultyId !== req.user.id) return fail(res, 403, 'You can only use your assigned subjects.');
+  const maximumMarks = Number(req.body.maximumMarks || assignment.maximumMarks);
+  if (req.body.questions) {
+    const questionError = validateQuestions(req.body.questions, maximumMarks);
+    if (questionError) return fail(res, 400, questionError);
+    assignment.questions = req.body.questions.map(normalizeQuestion);
+  }
+  Object.assign(assignment, {
+    title: req.body.title || assignment.title,
+    subjectId: subject.id,
+    description: req.body.description ?? assignment.description,
+    instructions: req.body.instructions ?? assignment.instructions,
+    deadline: req.body.deadline || assignment.deadline,
+    maximumMarks,
+    allowedFileTypes: req.body.allowedFileTypes || assignment.allowedFileTypes,
+    maxFileSize: Number(req.body.maxFileSize || assignment.maxFileSize),
+    attemptsAllowed: Number(req.body.attemptsAllowed || assignment.attemptsAllowed),
+    studentIds: Array.isArray(req.body.studentIds) ? req.body.studentIds : assignment.studentIds,
+    estimatedHours: req.body.estimatedHours === undefined ? assignment.estimatedHours : Math.min(100, Math.max(0, Number(req.body.estimatedHours) || 0)),
+    updatedAt: now(),
+  });
+  if (assignment.active !== false) notify(assignment.studentIds, { title: 'Assignment updated', message: `${assignment.title} was updated by your faculty. Please check the details and deadline.`, type: 'assignment', link: `/student/assignments/${assignment.id}`, ref: { type: 'assignment', id: assignment.id } });
+  save();
+  res.json({ assignment: assignmentView(assignment) });
+});
+app.delete('/api/faculty/assignments/:id', auth, allow('faculty'), (req, res) => {
+  const assignment = db.assignments.find((item) => item.id === req.params.id && item.facultyId === req.user.id);
+  if (!assignment) return fail(res, 404, 'Assignment not found.');
+  assignment.active = false;
+  assignment.updatedAt = now();
+  notify(assignment.studentIds, { title: 'Assignment withdrawn', message: `${assignment.title} has been withdrawn by your faculty.`, type: 'assignment', link: '/student/assignments' });
+  save();
+  res.json({ message: 'Assignment deactivated.' });
+});
+app.get('/api/faculty/subjects', auth, allow('faculty'), (req, res) =>
+  res.json({ subjects: db.subjects.filter((item) => item.facultyId === req.user.id && item.active) }),
+);
+app.post('/api/question-banks/import', auth, allow('faculty'), upload.single('file'), async (req, res) => {
+  if (!req.file) return fail(res, 400, 'Please upload a PDF, DOCX, or Excel question bank.');
+  const extension = path.extname(req.file.originalname).slice(1).toLowerCase();
+  if (!['pdf', 'docx', 'xlsx', 'xls'].includes(extension)) {
+    fs.unlinkSync(req.file.path);
+    return fail(res, 400, 'Only PDF, DOCX, XLSX, and XLS question banks are supported.');
+  }
+  if (!req.file.size) {
+    fs.unlinkSync(req.file.path);
+    return fail(res, 400, 'The question bank file is empty.');
+  }
+  try {
+    const buffer = fs.readFileSync(req.file.path);
+    let result;
+    if (extension === 'xlsx' || extension === 'xls') {
+      const questions = parseExcelQuestionBank(buffer);
+      fs.unlinkSync(req.file.path);
+      if (!questions.length) return fail(res, 400, 'No readable questions were found in the spreadsheet.');
+      return res.json({ questions });
+    }
+    if (extension === 'pdf') {
+      const parser = new PDFParse({ data: buffer });
+      result = await parser.getText();
+      await parser.destroy();
+    } else {
+      result = await mammoth.extractRawText({ buffer });
+    }
+    const questions = parseQuestionBank(result.text ?? result.value ?? '');
+    fs.unlinkSync(req.file.path);
+    if (!questions.length) return fail(res, 400, 'No readable questions were found in the document.');
+    res.json({ questions });
+  } catch (error) {
+    if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+    console.error('Question-bank import error:', error.message);
+    return fail(res, 400, 'The question bank could not be read. Please check that it is a valid PDF or DOCX file.');
+  }
+});
+app.get('/api/faculty/students', auth, allow('faculty'), (req, res) => {
+  const subjectIds = db.subjects.filter((item) => item.facultyId === req.user.id).map((item) => item.id);
+  const studentIds = [
+    ...new Set([
+      ...db.subjects.filter((item) => subjectIds.includes(item.id)).flatMap((item) => item.studentIds || []),
+      ...db.assignments
+        .filter((item) => item.facultyId === req.user.id && subjectIds.includes(item.subjectId))
+        .flatMap((item) => item.studentIds),
+    ]),
+  ];
+  res.json({ students: studentIds.map((studentId) => publicUser(findUser(studentId))).filter(Boolean) });
+});
+app.get('/api/faculty/reports', auth, allow('faculty'), (req, res) => {
+  const assignments = db.assignments.filter((item) => item.facultyId === req.user.id);
+  const submissions = db.submissions.filter((item) => assignments.some((assignment) => assignment.id === item.assignmentId));
+  const graded = submissions.filter((item) => item.status === 'graded');
+  res.json({
+    report: {
+      submissionRate: assignments.length
+        ? Math.round((submissions.length / (assignments.reduce((sum, item) => sum + item.studentIds.length, 0) || 1)) * 100)
+        : 0,
+      pending: submissions.filter((item) => item.status === 'submitted').length,
+      averageMarks: graded.length
+        ? Math.round(graded.reduce((sum, item) => sum + (item.marks / item.maximumMarks) * 100, 0) / graded.length)
+        : 0,
+      completion: assignments.map((item) => ({
+        title: item.title,
+        submitted: submissions.filter((submission) => submission.assignmentId === item.id).length,
+        total: item.studentIds.length,
+      })),
+    },
+  });
+});
+app.get('/api/faculty/submissions', auth, allow('faculty'), (req, res) => {
+  const owned = db.assignments.filter((item) => item.facultyId === req.user.id).map((item) => item.id);
+  res.json({
+    submissions: db.submissions
+      .filter((item) => owned.includes(item.assignmentId))
+      .map((item) => {
+        const submission = ensureSubmissionFile(item);
+        return {
+          ...submission,
+          assignment: db.assignments.find((a) => a.id === submission.assignmentId),
+          student: publicUser(findUser(submission.studentId)),
+        };
+      }),
+  });
+});
+app.get('/api/faculty/submissions/:id', auth, allow('faculty'), (req, res) => {
+  const submission = db.submissions.find((item) => item.id === req.params.id);
+  const assignment = submission && db.assignments.find((item) => item.id === submission.assignmentId && item.facultyId === req.user.id);
+  return submission && assignment
+    ? res.json({ submission: { ...submission, assignment, student: publicUser(findUser(submission.studentId)) } })
+    : fail(res, 404, 'Submission not found.');
+});
+app.get('/api/files/:filename', auth, (req, res) => {
+  const submission = db.submissions.find((item) => item.file?.path === req.params.filename);
+  if (
+    !submission ||
+    (req.user.role === 'student' && submission.studentId !== req.user.id) ||
+    (req.user.role === 'faculty' && db.assignments.find((item) => item.id === submission.assignmentId)?.facultyId !== req.user.id)
+  )
+    return fail(res, 403, 'You cannot access this file.');
+  if (req.user.role === 'student' && marksHidden(submission)) return fail(res, 403, 'Quiz reports are only visible to faculty.');
+  res.download(path.join(uploadDir, req.params.filename), submission.file.name);
+});
+app.post('/api/faculty/submissions/:id/evaluate', auth, allow('faculty'), (req, res) => {
+  const submission = db.submissions.find((item) => item.id === req.params.id);
+  const assignment = submission && db.assignments.find((item) => item.id === submission.assignmentId && item.facultyId === req.user.id);
+  if (!submission || !assignment) return fail(res, 404, 'Submission not found.');
+  const marks = Number(req.body.marks);
+  if (!Number.isFinite(marks) || marks < 0 || marks > assignment.maximumMarks)
+    return fail(res, 400, 'Marks must be within the assignment maximum.');
+  Object.assign(submission, {
+    marks,
+    feedback: String(req.body.feedback || ''),
+    status: 'graded',
+    evaluatedBy: req.user.id,
+    evaluatedAt: now(),
+    maximumMarks: assignment.maximumMarks,
+  });
+  db.notifications.push({
+    id: id('notification'),
+    recipientId: submission.studentId,
+    title: 'Assignment graded',
+    message: `${assignment.title} has been graded.`,
+    type: 'grade',
+    read: false,
+    createdAt: now(),
+    link: '/student/grades',
+  });
+  save();
+  res.json({ submission });
+});
+app.post('/api/faculty/submissions/:id/resubmission', auth, allow('faculty'), (req, res) => {
+  const submission = db.submissions.find((item) => item.id === req.params.id);
+  const assignment = submission && db.assignments.find((item) => item.id === submission.assignmentId && item.facultyId === req.user.id);
+  if (!submission || !assignment) return fail(res, 404, 'Submission not found.');
+  submission.status = 'resubmission_required';
+  db.notifications.push({
+    id: id('notification'),
+    recipientId: submission.studentId,
+    title: 'Resubmission requested',
+    message: `Please resubmit ${assignment.title}.`,
+    type: 'resubmission',
+    read: false,
+    createdAt: now(),
+    link: `/student/assignments/${assignment.id}`,
+  });
+  save();
+  res.json({ submission });
+});
+
+export const facultyRoutes = app;

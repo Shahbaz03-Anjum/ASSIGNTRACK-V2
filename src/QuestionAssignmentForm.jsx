@@ -1,0 +1,484 @@
+import { useState } from "react";
+import { FileUp, Plus, Trash2 } from "lucide-react";
+import { api } from "./api";
+import "./question-form.css";
+
+const emptyQuestion = () => ({
+  questionText: "",
+  type: "MCQ",
+  options: ["", "", "", ""],
+  correctAnswer: "",
+  marks: 1,
+  source: "manual",
+});
+const MARK_OPTIONS = Array.from({ length: 200 }, (_, index) => (index + 1) / 2);
+
+function Field({ label, children }) {
+  return (
+    <label className="form-field">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function QuestionCard({ question, index, update, remove }) {
+  const set = (key, value) => update(index, { ...question, [key]: value });
+  return (
+    <article className="question-card">
+      <div className="question-card-heading">
+        <strong>Question {index + 1}</strong>
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => remove(index)}
+        >
+          <Trash2 size={15} /> Remove
+        </button>
+      </div>
+      <Field label="Question text">
+        <textarea
+          required
+          value={question.questionText}
+          onChange={(event) => set("questionText", event.target.value)}
+        />
+      </Field>
+      <div className="form-grid">
+        <Field label="Question type">
+          <select
+            value={question.type}
+            onChange={(event) => set("type", event.target.value)}
+          >
+            <option value="MCQ">Multiple Choice</option>
+            <option value="Short Answer">Short Answer</option>
+            <option value="Long Answer">Long Answer</option>
+          </select>
+        </Field>
+        <Field label="Marks">
+          <select
+            required
+            value={question.marks}
+            onChange={(event) => set("marks", event.target.value)}
+          >
+            {MARK_OPTIONS.map((mark) => (
+              <option key={mark} value={mark}>
+                {mark}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      {question.type === "MCQ" && (
+        <>
+          <div className="question-options">
+            {question.options.map((option, optionIndex) => (
+              <Field
+                key={String.fromCharCode(65 + optionIndex)}
+                label={`Option ${String.fromCharCode(65 + optionIndex)}`}
+              >
+                <input
+                  required
+                  value={option}
+                  onChange={(event) =>
+                    set(
+                      "options",
+                      question.options.map((item, itemIndex) =>
+                        itemIndex === optionIndex ? event.target.value : item,
+                      ),
+                    )
+                  }
+                />
+              </Field>
+            ))}
+          </div>
+          <Field label="Correct answer">
+            <select
+              required
+              value={question.correctAnswer}
+              onChange={(event) => set("correctAnswer", event.target.value)}
+            >
+              <option value="">Select correct answer</option>
+              {["A", "B", "C", "D"].map((answer) => (
+                <option key={answer} value={answer}>
+                  Option {answer}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </>
+      )}
+    </article>
+  );
+}
+
+function ImportedQuestions({ questions, setQuestions }) {
+  const update = (index, next) =>
+    setQuestions((current) =>
+      current.map((question, itemIndex) =>
+        itemIndex === index ? next : question,
+      ),
+    );
+  const remove = (index) =>
+    setQuestions((current) =>
+      current.filter((_, itemIndex) => itemIndex !== index),
+    );
+  return questions.length ? (
+    <section className="question-bank-review">
+      <div className="question-bank-heading">
+        <h3>Imported Questions ({questions.length})</h3>
+        <div>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() =>
+              setQuestions((current) =>
+                current.map((question) => ({ ...question, selected: true })),
+              )
+            }
+          >
+            Select All
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() =>
+              setQuestions((current) =>
+                current.map((question) => ({ ...question, selected: false })),
+              )
+            }
+          >
+            Clear Selection
+          </button>
+        </div>
+      </div>
+      {questions.map((question, index) => (
+        <div className="imported-question" key={question.id || index}>
+          <label className="question-select">
+            <input
+              type="checkbox"
+              checked={question.selected !== false}
+              onChange={(event) =>
+                update(index, { ...question, selected: event.target.checked })
+              }
+            />
+            <span>Include</span>
+          </label>
+          <QuestionCard
+            question={question}
+            index={index}
+            update={update}
+            remove={remove}
+          />
+        </div>
+      ))}
+    </section>
+  ) : null;
+}
+
+export default function QuestionAssignmentForm({
+  subjects,
+  students,
+  onSaved,
+}) {
+  const [form, setForm] = useState({
+    title: "",
+    subjectId: subjects[0]?.id || "",
+    description: "",
+    instructions: "",
+    deadline: "2026-09-18T23:59",
+    maximumMarks: 20,
+    maxFileSize: 10,
+    attemptsAllowed: 1,
+    estimatedHours: "",
+    allowedFileTypes: ["pdf", "docx", "zip"],
+    targetClass: "all",
+    studentIds: students.map((student) => student.id),
+  });
+  const [questions, setQuestions] = useState([emptyQuestion()]);
+  const [imported, setImported] = useState([]);
+  const [file, setFile] = useState(null);
+  const [loadingImport, setLoadingImport] = useState(false);
+  const [error, setError] = useState("");
+  const change = (key, value) =>
+    setForm((current) => ({ ...current, [key]: value }));
+  const classStudents = (targetClass) => {
+    if (targetClass === "all") return students;
+    const semesters = targetClass === "FY" ? ["I", "II"] : targetClass === "SY" ? ["III", "IV"] : ["V", "VI"];
+    return students.filter((student) => semesters.includes(String(student.semester || "").toUpperCase()));
+  };
+  const selectClass = (targetClass) => {
+    change("targetClass", targetClass);
+    if (targetClass !== "individual") change("studentIds", classStudents(targetClass).map((student) => student.id));
+  };
+  const manualQuestions = questions.filter(
+    (question) => question.questionText || questions.length === 1,
+  );
+  const selectedImported = imported.filter(
+    (question) => question.selected !== false,
+  );
+  const finalQuestions = [...selectedImported, ...manualQuestions];
+  const totalMarks = finalQuestions.reduce(
+    (sum, question) => sum + Number(question.marks || 0),
+    0,
+  );
+  const updateManual = (index, next) =>
+    setQuestions((current) =>
+      current.map((question, itemIndex) =>
+        itemIndex === index ? next : question,
+      ),
+    );
+  const importQuestions = async () => {
+    if (!file)
+      return setError("Choose a PDF, DOCX, or Excel question bank first.");
+    setLoadingImport(true);
+    setError("");
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const result = await api("/question-banks/import", {
+        method: "POST",
+        body,
+      });
+      setImported(
+        result.questions.map((question) => ({ ...question, selected: true })),
+      );
+    } catch (importError) {
+      setError(importError.message);
+    } finally {
+      setLoadingImport(false);
+    }
+  };
+  const submit = async (event) => {
+    event.preventDefault();
+    setError("");
+    if (!subjects.length)
+      return setError(
+        "No subjects assigned to you. Please contact the administrator.",
+      );
+    if (
+      !finalQuestions.length ||
+      finalQuestions.some((question) => !question.questionText.trim())
+    )
+      return setError("At least one question with text is required.");
+    if (finalQuestions.some((question) => Number(question.marks) <= 0))
+      return setError("Question marks must be greater than zero.");
+    if (totalMarks > Number(form.maximumMarks))
+      return setError("Total question marks cannot exceed maximum marks.");
+    try {
+      const cleanQuestions = finalQuestions.map((question) => {
+        const cleanQuestion = { ...question };
+        delete cleanQuestion.selected;
+        return cleanQuestion;
+      });
+      await api("/faculty/assignments", {
+        method: "POST",
+        body: JSON.stringify({ ...form, questions: cleanQuestions }),
+      });
+      onSaved("Assignment created and students notified.");
+    } catch (submitError) {
+      setError(submitError.message);
+    }
+  };
+  return (
+    <form className="assignment-form panel" onSubmit={submit}>
+      <div className="form-grid">
+        <Field label="Assignment title">
+          <input
+            required
+            value={form.title}
+            onChange={(event) => change("title", event.target.value)}
+          />
+        </Field>
+        <Field label="Subject assigned by administrator">
+          {subjects.length ? (
+            <select
+              required
+              value={form.subjectId}
+              onChange={(event) => change("subjectId", event.target.value)}
+            >
+              {subjects.map((subject) => (
+                <option key={subject.id} value={subject.id}>
+                  {subject.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <p className="form-error">
+              No subjects assigned to you. Please contact the administrator.
+            </p>
+          )}
+        </Field>
+      </div>
+      <Field label="Description">
+        <textarea
+          value={form.description}
+          onChange={(event) => change("description", event.target.value)}
+        />
+      </Field>
+      <Field label="Instructions">
+        <textarea
+          value={form.instructions}
+          onChange={(event) => change("instructions", event.target.value)}
+        />
+      </Field>
+      <div className="form-grid">
+        <Field label="Deadline">
+          <input
+            type="datetime-local"
+            required
+            value={form.deadline}
+            onChange={(event) => change("deadline", event.target.value)}
+          />
+        </Field>
+        <Field label="Maximum marks">
+          <input
+            type="number"
+            min="1"
+            required
+            value={form.maximumMarks}
+            onChange={(event) => change("maximumMarks", event.target.value)}
+          />
+        </Field>
+        <Field label="Maximum file size (MB)">
+          <input
+            type="number"
+            min="1"
+            value={form.maxFileSize}
+            onChange={(event) => change("maxFileSize", event.target.value)}
+          />
+        </Field>
+        <Field label="Estimated hours (for students' planner)">
+          <input
+            type="number"
+            min="0"
+            max="100"
+            step="0.5"
+            placeholder="Optional"
+            value={form.estimatedHours}
+            onChange={(event) => change("estimatedHours", event.target.value)}
+          />
+        </Field>
+        <Field label="Submission attempts">
+          <input
+            type="number"
+            min="1"
+            max="5"
+            value={form.attemptsAllowed}
+            onChange={(event) => change("attemptsAllowed", event.target.value)}
+          />
+        </Field>
+      </div>
+      <Field label="Allowed file types">
+        <input
+          value={form.allowedFileTypes.join(", ")}
+          onChange={(event) =>
+            change(
+              "allowedFileTypes",
+              event.target.value
+                .split(",")
+                .map((value) => value.trim())
+                .filter(Boolean),
+            )
+          }
+        />
+      </Field>
+      <Field label="Assign to class">
+        <select
+          value={form.targetClass}
+          onChange={(event) => selectClass(event.target.value)}
+        >
+          <option value="all">All students ({students.length})</option>
+          <option value="FY">FY ({classStudents("FY").length})</option>
+          <option value="SY">SY ({classStudents("SY").length})</option>
+          <option value="TY">TY ({classStudents("TY").length})</option>
+          <option value="individual">Choose individual students</option>
+        </select>
+      </Field>
+      {form.targetClass === "individual" && (
+        <Field label="Assigned students">
+          <select
+            multiple
+            value={form.studentIds}
+            onChange={(event) =>
+              change(
+                "studentIds",
+                [...event.target.selectedOptions].map((option) => option.value),
+              )
+            }
+          >
+            {students.map((student) => (
+              <option key={student.id} value={student.id}>
+                {student.name} · Semester {student.semester || "-"}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      <section className="question-bank-import">
+        <h3>Import Question Bank</h3>
+        <p>Upload an existing question bank. PDF, DOCX, or Excel.</p>
+        <input
+          type="file"
+          accept=".pdf,.docx,.xlsx,.xls"
+          onChange={(event) => setFile(event.target.files?.[0] || null)}
+        />
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={importQuestions}
+          disabled={loadingImport}
+        >
+          {loadingImport ? (
+            "Importing..."
+          ) : (
+            <>
+              <FileUp size={16} /> Import Questions
+            </>
+          )}
+        </button>
+      </section>
+      <ImportedQuestions questions={imported} setQuestions={setImported} />
+      <section className="questions-section">
+        <div className="question-section-heading">
+          <h3>Questions</h3>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() =>
+              setQuestions((current) => [...current, emptyQuestion()])
+            }
+          >
+            <Plus size={16} /> Add Question
+          </button>
+        </div>
+        {questions.map((question, index) => (
+          <QuestionCard
+            key={index}
+            question={question}
+            index={index}
+            update={updateManual}
+            remove={(itemIndex) =>
+              setQuestions((current) =>
+                current.filter((_, currentIndex) => currentIndex !== itemIndex),
+              )
+            }
+          />
+        ))}
+        <p className="question-total">
+          Total Question Marks: <strong>{totalMarks}</strong>
+        </p>
+      </section>
+      {error && <p className="form-error">{error}</p>}
+      <div className="form-actions">
+        <button
+          type="submit"
+          className="primary-button"
+          disabled={!subjects.length}
+        >
+          {" "}
+          <Plus size={17} /> Create assignment
+        </button>
+      </div>
+    </form>
+  );
+}

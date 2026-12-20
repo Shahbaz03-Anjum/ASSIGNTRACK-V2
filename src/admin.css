@@ -1,0 +1,22 @@
+.acct-tabs { display:flex; gap:8px; margin-bottom:18px; flex-wrap:wrap; }
+.acct-tabs button { border:1px solid var(--line); background:#fff; color:#4c5368; border-radius:999px; padding:9px 16px; font-weight:700; cursor:pointer; display:inline-flex; gap:8px; align-items:center; }
+.acct-tabs button.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+.form-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:14px; }
+.id-preview { border:1px dashed #cdb9f7; background:#f6f1ff; border-radius:8px; padding:12px 14px; font-size:13px; color:#4a3a78; }
+.id-preview code { background:#fff; border:1px solid #e1d6fb; border-radius:5px; padding:2px 7px; margin:2px 4px 2px 0; display:inline-block; font-weight:700; }
+.id-preview small { display:block; margin-top:6px; color:#7a6fa3; }
+.pill { display:inline-block; border-radius:999px; padding:3px 10px; font-size:11px; font-weight:700; text-transform:capitalize; }
+.pill.active { background:#e6f6f1; color:#16836d; } .pill.pending { background:#fff3dd; color:#a8650d; } .pill.inactive { background:#fde8e8; color:#c53c3c; }
+.filters { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+.filters input,.filters select { border:1px solid var(--line); border-radius:6px; padding:9px 11px; font:400 13px 'DM Sans'; background:#fbfbfd; color:var(--ink); }
+.acct-actions { display:flex; gap:6px; flex-wrap:wrap; }
+.acct-actions button,.link-btn { border:1px solid var(--line); background:#fff; color:#4c5368; border-radius:6px; padding:6px 10px; font-size:12px; font-weight:700; cursor:pointer; display:inline-flex; gap:5px; align-items:center; }
+.temp-pass { border:1px solid #f1d28a; background:#fff8e6; border-radius:8px; padding:12px 14px; margin-bottom:14px; font-size:13px; color:#6b4a07; }
+.temp-pass code { font-size:15px; font-weight:800; background:#fff; padding:2px 8px; border-radius:5px; border:1px solid #f1d28a; }
+.result-box { border-radius:8px; padding:12px 14px; background:#e6f6f1; color:#116650; font-size:13px; }
+.result-box.warn { background:#fff3dd; color:#8a5207; margin-top:8px; }
+.check-row { display:flex !important; grid-template-columns:none !important; flex-direction:row; align-items:center; gap:8px !important; font-size:13px !important; color:#4c5368 !important; }
+.check-row input { width:auto; }
+.portal-app.dark .acct-tabs button,.portal-app.dark .acct-actions button,.portal-app.dark .link-btn,.portal-app.dark .filters input,.portal-app.dark .filters select { background:#1b2030; color:#dfe3f0; border-color:#2e3550; }
+.portal-app.dark .acct-tabs button.active { background:var(--accent); color:#fff; }
+.portal-app.dark .id-preview { background:#241d3d; border-color:#43397a; color:#d5c9ff; } .portal-app.dark .id-preview code { background:#17132a; border-color:#43397a; }

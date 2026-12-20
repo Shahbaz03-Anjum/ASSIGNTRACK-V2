@@ -1,0 +1,20 @@
+html,
+body,
+#root {
+  width: 100%;
+  min-width: 100%;
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+.doubt-question { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+.doubt-list, .doubt-list .panel, .doubt-question { box-sizing: border-box; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+.doubt-list { width: 100%; overflow-x: hidden; } .doubt-list article { width: 100%; }

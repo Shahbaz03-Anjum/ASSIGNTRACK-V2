@@ -1,0 +1,903 @@
+* {
+  box-sizing: border-box;
+}
+
+.auth-page {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  background: #faf8ff;
+  overflow: hidden;
+}
+
+.role-select-group select {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 1px solid #e1d9eb;
+  border-radius: 13px;
+  background: #ffffff;
+  color: #29203b;
+  font: inherit;
+  outline: none;
+}
+
+.role-select-group select:focus {
+  border-color: #8b4dff;
+  box-shadow: 0 0 0 3px rgba(139, 77, 255, 0.1);
+}
+
+
+/* =====================================================
+   LEFT SIDE
+===================================================== */
+
+.auth-visual {
+  width: 43%;
+  min-height: 100vh;
+
+  background:
+    radial-gradient(
+      circle at 15% 15%,
+      #ffffff 0%,
+      transparent 28%
+    ),
+    linear-gradient(
+      135deg,
+      #eee5ff,
+      #d8c3ff
+    );
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  overflow: hidden;
+  position: relative;
+}
+
+
+/* Decorative circles */
+
+.auth-visual::before {
+  content: "";
+
+  position: absolute;
+
+  width: 420px;
+  height: 420px;
+
+  border-radius: 50%;
+
+  background: rgba(255, 255, 255, 0.28);
+
+  top: -170px;
+  left: -130px;
+}
+
+
+.auth-visual::after {
+  content: "";
+
+  position: absolute;
+
+  width: 350px;
+  height: 350px;
+
+  border-radius: 50%;
+
+  background: rgba(126, 76, 204, 0.08);
+
+  bottom: -160px;
+  right: -100px;
+}
+
+
+/* =====================================================
+   LEFT CONTENT
+===================================================== */
+
+.visual-content {
+  width: 100%;
+  height: 100vh;
+
+  padding: 25px 30px;
+
+  display: flex;
+  flex-direction: column;
+
+  align-items: center;
+  justify-content: center;
+
+  position: relative;
+
+  z-index: 2;
+
+  overflow: hidden;
+}
+
+
+/* =====================================================
+   ASSIGNTRACK LOGO AREA
+===================================================== */
+
+.logo-area {
+  text-align: center;
+
+  margin-top: 2px;
+}
+
+
+.main-logo {
+  width: 65px;
+  height: 65px;
+
+  object-fit: contain;
+
+  display: block;
+
+  margin: 0 auto 2px;
+}
+
+
+.logo-area h1 {
+  margin: 0;
+
+  color: #7041a8;
+
+  font-size: 38px;
+
+  font-family:
+    "Segoe Print",
+    "Comic Sans MS",
+    cursive;
+
+  font-weight: 700;
+
+  letter-spacing: -1px;
+
+  line-height: 1.05;
+}
+
+
+.logo-area p {
+  margin: 7px 0 0;
+
+  color: #6e6178;
+
+  font-size: 13px;
+
+  line-height: 1.4;
+}
+
+
+/* =====================================================
+   STUDENT IMAGE
+===================================================== */
+
+.student-image-container {
+  width: 310px;
+  height: 280px;
+
+  display: flex;
+
+  align-items: center;
+  justify-content: center;
+
+  margin: 10px auto 5px;
+
+  flex-shrink: 0;
+}
+
+
+.student-image {
+  width: 100%;
+  height: 100%;
+
+  object-fit: contain;
+
+  object-position: center;
+
+  mix-blend-mode: multiply;
+}
+
+
+/* =====================================================
+   TAGLINE
+===================================================== */
+
+.visual-text {
+  text-align: center;
+
+  max-width: 400px;
+}
+
+
+.visual-text h2 {
+  margin: 0;
+
+  color: #422661;
+
+  font-size: 24px;
+
+  line-height: 1.2;
+}
+
+
+.visual-text p {
+  color: #74677f;
+
+  line-height: 1.5;
+
+  margin: 8px 0 0;
+
+  font-size: 13px;
+}
+
+
+/* =====================================================
+   RIGHT SIDE
+===================================================== */
+
+.auth-form-section {
+  width: 57%;
+  min-height: 100vh;
+
+  display: flex;
+
+  align-items: center;
+  justify-content: center;
+
+  padding: 30px 40px;
+
+  background: white;
+
+  overflow-y: auto;
+}
+
+
+.auth-card {
+  width: 100%;
+
+  max-width: 500px;
+}
+
+
+/* =====================================================
+  MOBILE ASSIGNTRACK BRAND
+===================================================== */
+
+.mobile-branding {
+  display: none;
+}
+
+
+/* =====================================================
+   HEADING
+===================================================== */
+
+.form-heading {
+  margin-bottom: 28px;
+}
+
+
+.form-heading h2 {
+  color: #29202f;
+
+  font-size: 30px;
+
+  margin: 0 0 8px;
+
+  line-height: 1.2;
+}
+
+
+.form-heading p {
+  color: #8b8191;
+
+  margin: 0;
+
+  line-height: 1.5;
+
+  font-size: 14px;
+}
+
+
+.heading-icon {
+  display: inline-flex;
+
+  align-items: center;
+
+  vertical-align: middle;
+
+  color: #7041a8;
+
+  margin-left: 3px;
+}
+
+
+/* =====================================================
+   INPUT
+===================================================== */
+
+.input-group {
+  margin-bottom: 20px;
+}
+
+
+.input-group label {
+  display: block;
+
+  color: #44394c;
+
+  font-size: 14px;
+
+  font-weight: 600;
+
+  margin-bottom: 8px;
+}
+
+
+.input-wrapper {
+  height: 54px;
+
+  border: 1.5px solid #e2dce8;
+
+  border-radius: 13px;
+
+  display: flex;
+
+  align-items: center;
+
+  background: #fff;
+
+  transition: 0.2s;
+}
+
+
+.input-wrapper:focus-within {
+  border-color: #8b52cc;
+
+  box-shadow:
+    0 0 0 4px
+    rgba(139, 82, 204, 0.09);
+}
+
+
+.input-icon {
+  margin-left: 15px;
+
+  display: flex;
+
+  align-items: center;
+
+  color: #8b8191;
+}
+
+
+.input-wrapper input {
+  border: none;
+
+  outline: none;
+
+  height: 100%;
+
+  flex: 1;
+
+  padding: 0 12px;
+
+  font-size: 14px;
+
+  background: transparent;
+
+  color: #302637;
+}
+
+
+.input-wrapper input::placeholder {
+  color: #aaa2af;
+}
+
+
+/* =====================================================
+   EYE
+===================================================== */
+
+.eye-button {
+  border: none;
+
+  background: none;
+
+  cursor: pointer;
+
+  margin-right: 12px;
+
+  padding: 0;
+
+  display: flex;
+
+  align-items: center;
+
+  color: #8b8191;
+}
+
+
+.eye-button:hover {
+  color: #7041a8;
+}
+
+
+/* =====================================================
+   ERROR
+===================================================== */
+
+.error-message {
+  display: flex;
+
+  align-items: center;
+
+  gap: 8px;
+
+  background: #fff0f0;
+
+  border: 1px solid #ffcaca;
+
+  color: #c53c3c;
+
+  padding: 11px 13px;
+
+  border-radius: 10px;
+
+  font-size: 13px;
+
+  margin-bottom: 16px;
+}
+
+
+/* =====================================================
+   FORGOT PASSWORD
+===================================================== */
+
+.forgot-row {
+  display: flex;
+
+  justify-content: space-between;
+
+  align-items: center;
+
+  margin-bottom: 22px;
+}
+
+
+.remember {
+  display: flex;
+
+  gap: 7px;
+
+  align-items: center;
+
+  font-size: 13px;
+
+  color: #746b78;
+}
+
+
+.remember input {
+  accent-color: #7b43b4;
+}
+
+
+.forgot-button {
+  border: none;
+
+  background: none;
+
+  color: #7443ad;
+
+  cursor: pointer;
+
+  font-size: 13px;
+}
+
+
+/* =====================================================
+   LOGIN BUTTON
+===================================================== */
+
+.login-button {
+  width: 100%;
+
+  height: 54px;
+
+  border: none;
+
+  border-radius: 13px;
+
+  background:
+    linear-gradient(
+      135deg,
+      #8c4dcc,
+      #67329b
+    );
+
+  color: white;
+
+  font-size: 16px;
+
+  font-weight: 700;
+
+  cursor: pointer;
+
+  box-shadow:
+    0 8px 20px
+    rgba(109, 55, 157, 0.22);
+
+  transition: 0.2s;
+}
+
+
+.login-button:hover {
+  transform: translateY(-2px);
+
+  box-shadow:
+    0 11px 25px
+    rgba(109, 55, 157, 0.3);
+}
+
+
+/* =====================================================
+   DIVIDER
+===================================================== */
+
+.divider {
+  display: flex;
+
+  align-items: center;
+
+  gap: 15px;
+
+  margin: 25px 0;
+
+  color: #aaa2ae;
+
+  font-size: 12px;
+}
+
+
+.divider::before,
+.divider::after {
+  content: "";
+
+  height: 1px;
+
+  flex: 1;
+
+  background: #ebe6ee;
+}
+
+
+/* =====================================================
+   SOCIAL BUTTONS
+===================================================== */
+
+.social-buttons {
+  display: flex;
+
+  gap: 10px;
+}
+
+
+.social-buttons button {
+  flex: 1;
+
+  height: 46px;
+
+  border: 1px solid #e5dfe9;
+
+  border-radius: 11px;
+
+  background: white;
+
+  cursor: pointer;
+
+  color: #4a414f;
+
+  font-size: 12px;
+
+  font-weight: 600;
+}
+
+
+.social-buttons button:hover {
+  background: #faf7ff;
+
+  border-color: #cdb9df;
+}
+
+
+.social-buttons span {
+  margin-right: 5px;
+
+  font-weight: bold;
+}
+
+
+/* =====================================================
+   CREATE ACCOUNT
+===================================================== */
+
+.switch-text {
+  text-align: center;
+
+  color: #817783;
+
+  font-size: 13px;
+
+  margin-top: 25px;
+}
+
+
+.switch-text button {
+  border: none;
+
+  background: none;
+
+  color: #7744ae;
+
+  font-weight: 700;
+
+  cursor: pointer;
+
+  margin-left: 5px;
+}
+
+
+/* =====================================================
+   POPUP
+===================================================== */
+
+.popup-overlay {
+  position: fixed;
+
+  inset: 0;
+
+  background:
+    rgba(42, 24, 57, 0.45);
+
+  backdrop-filter: blur(6px);
+
+  display: flex;
+
+  align-items: center;
+  justify-content: center;
+
+  z-index: 1000;
+}
+
+
+.success-popup {
+  width: 380px;
+
+  background: white;
+
+  border-radius: 24px;
+
+  padding: 35px;
+
+  text-align: center;
+
+  box-shadow:
+    0 25px 80px
+    rgba(48, 27, 65, 0.25);
+
+  animation:
+    popupIn 0.3s ease;
+}
+
+
+.success-circle {
+  width: 70px;
+  height: 70px;
+
+  margin: 0 auto 18px;
+
+  border-radius: 50%;
+
+  background: #eadcff;
+
+  color: #7040a7;
+
+  display: flex;
+
+  align-items: center;
+  justify-content: center;
+
+  font-size: 36px;
+
+  font-weight: bold;
+}
+
+
+.success-popup h2 {
+  margin: 0;
+
+  color: #302238;
+}
+
+
+.success-popup p {
+  color: #817589;
+
+  line-height: 1.6;
+}
+
+
+.popup-icon {
+  display: inline-flex;
+
+  vertical-align: middle;
+
+  color: #7040a7;
+
+  margin-left: 3px;
+}
+
+
+.loading-line {
+  height: 4px;
+
+  width: 100%;
+
+  background: #eadfff;
+
+  border-radius: 5px;
+
+  overflow: hidden;
+
+  margin-top: 20px;
+}
+
+
+.loading-line::after {
+  content: "";
+
+  display: block;
+
+  height: 100%;
+
+  width: 0%;
+
+  background: #7a43b2;
+
+  animation:
+    loading 1.8s linear forwards;
+}
+
+
+/* =====================================================
+   ANIMATIONS
+===================================================== */
+
+@keyframes loading {
+
+  from {
+    width: 0;
+  }
+
+  to {
+    width: 100%;
+  }
+
+}
+
+
+@keyframes popupIn {
+
+  from {
+    opacity: 0;
+
+    transform:
+      scale(0.85);
+  }
+
+  to {
+    opacity: 1;
+
+    transform:
+      scale(1);
+  }
+
+}
+
+
+/* =====================================================
+   MOBILE
+===================================================== */
+
+@media (max-width: 900px) {
+
+  .auth-page {
+    overflow-y: auto;
+  }
+
+
+  .auth-visual {
+    display: none;
+  }
+
+
+  .auth-form-section {
+    width: 100%;
+
+    min-height: 100vh;
+
+    padding: 25px 20px;
+
+    align-items: flex-start;
+
+    overflow-y: auto;
+  }
+
+
+  .auth-card {
+    margin: auto 0;
+  }
+
+
+  .mobile-branding {
+    display: flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+    gap: 10px;
+
+    margin-bottom: 25px;
+  }
+
+
+  .mobile-branding img {
+    width: 45px;
+    height: 45px;
+
+    object-fit: contain;
+  }
+
+
+  .mobile-branding strong {
+    color: #29203b;
+
+    font-size: 13px;
+  }
+
+}
+
+
+@media (max-width: 500px) {
+
+  .auth-form-section {
+    padding: 18px;
+  }
+
+
+  .form-heading h2 {
+    font-size: 25px;
+  }
+
+
+  .social-buttons {
+    flex-direction: column;
+  }
+
+
+  .success-popup {
+    width: calc(100% - 40px);
+  }
+
+}
+.demo-accounts { margin-top: 14px; text-align: center; }
+.demo-title { display: block; font-size: 12px; color: #777; margin-bottom: 8px; }
+.demo-list { display: flex; gap: 8px; justify-content: center; }
+.demo-chip { padding: 6px 16px; border-radius: 999px; border: 1px solid #7141df; background: #fff; color: #7141df; font-size: 13px; cursor: pointer; }
+.demo-chip:hover { background: #7141df; color: #fff; }

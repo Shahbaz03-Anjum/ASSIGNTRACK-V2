@@ -1,0 +1,12 @@
+.forgot-card { position:relative; background:#fff; border-radius:16px; padding:28px; width:min(420px,92vw); box-shadow:0 24px 60px rgba(40,10,70,.28); color:#2b2430; }
+.forgot-card h2 { margin:0 0 10px; font-size:22px; }
+.forgot-card p { font-size:13px; color:#6b6272; margin:0 0 14px; }
+.forgot-card label { display:grid; gap:6px; font-size:12px; font-weight:600; color:#6b6272; margin-bottom:12px; }
+.forgot-card input { border:1px solid #e5dfe9; border-radius:8px; padding:11px 12px; font:400 14px inherit; outline:0; }
+.forgot-card input:focus { border-color:#8c4dcc; box-shadow:0 0 0 3px #f0e7fb; }
+.forgot-submit { width:100%; border:0; border-radius:9px; padding:12px; background:linear-gradient(135deg,#8c4dcc,#67329b); color:#fff; font-weight:700; cursor:pointer; }
+.forgot-link { background:none; border:0; color:#7141df; font-weight:600; margin-top:12px; cursor:pointer; width:100%; }
+.forgot-close { position:absolute; top:14px; right:14px; border:0; background:none; cursor:pointer; color:#6b6272; }
+.forgot-error { color:#c53c3c !important; font-weight:600; }
+.forgot-ok { color:#16836d !important; font-weight:600; font-size:15px !important; }
+.forgot-note { background:#f6f1ff; border-radius:8px; padding:10px 12px; color:#4a3a78 !important; }

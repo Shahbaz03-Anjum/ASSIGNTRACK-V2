@@ -1,0 +1,8 @@
+.student-question-list { display:grid; gap:10px; margin:20px 0; }.student-question-list h3 { margin:0; }.student-question { display:grid; gap:5px; padding:12px; border:1px solid var(--line); border-radius:6px; background:var(--wash); }.question-meta { display:flex; flex-wrap:wrap; gap:6px; margin-top:2px; }.question-meta span { padding:3px 7px; border-radius:999px; background:#ece8fa; color:var(--accent); font-size:11px; }.student-question > div:not(.question-meta) { display:grid; gap:3px; margin-top:3px; }.student-option { color:var(--muted); font-size:12px; }
+.doubts-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; } .doubts-layout > * { min-width: 0; max-width: 100%; box-sizing: border-box; } .doubts-layout .panel { min-width: 0; max-width: 100%; overflow: hidden; } .doubts-layout .user-list, .doubts-layout .user-row { min-width: 0; max-width: 100%; } .doubts-layout .user-row > span { min-width: 0; overflow-wrap: anywhere; } .doubts-layout textarea, .doubts-layout select { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; } @media (max-width: 800px) { .doubts-layout { grid-template-columns: minmax(0, 1fr); } }
+.doubts-layout select {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -1,0 +1,18 @@
+# One command: docker compose up --build   (then open http://localhost:5000)
+# Set JWT_SECRET (32+ random characters) in a .env file next to this one first.
+services:
+  app:
+    build: .
+    ports: ["5000:5000"]
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      MONGODB_URI: mongodb://mongo:27017
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5000}
+    volumes: ["uploads:/app/server/uploads"]
+    depends_on: [mongo]
+  mongo:
+    image: mongo:7
+    volumes: ["mongo-data:/data/db"]
+volumes:
+  uploads:
+  mongo-data:
