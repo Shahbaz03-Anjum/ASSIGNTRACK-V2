@@ -214,6 +214,8 @@ export const assignmentView = (assignment, studentId) => {
   const seen = studentId ? null : seenReport('assignment', assignment.id);
   return {
     ...assignment,
+    seenBy: undefined,
+    answerKey: studentId || !assignment.answerKey ? undefined : { name: assignment.answerKey.name, size: assignment.answerKey.size },
     questionPaper: assignment.questionPaper ? { name: assignment.questionPaper.name, size: assignment.questionPaper.size } : null,
     subject: subjectFor(assignment.subjectId),
     faculty: publicUser(findUser(assignment.facultyId) || {}),
@@ -371,3 +373,36 @@ export const upload = multer({
   },
 });
 
+
+// Reads an answer key such as "1. B", "Q2: c", "3) (D)" or "1-A 2-B 3-C" and returns { 1: 'B', 2: 'C', ... }.
+// A letter only counts when it ends the line or is followed by the next number, so a question like "1. A dog is..." is ignored.
+export const parseAnswerKey = (text) => {
+  const answers = {};
+  const pattern = /(?:^|[\s,;(])(?:q(?:uestion)?\.?\s*)?(\d{1,3})\s*[.):\-\u2013=\t]*\s*\(?\s*(?:option\s+|ans(?:wer)?\s*[:-]?\s*)?([A-Da-d])\)?(?=\s*(?:$|[,;.]|\s\(?(?:q(?:uestion)?\.?\s*)?\d))/gim;
+  for (const match of String(text || '').matchAll(pattern)) {
+    const number = Number(match[1]);
+    if (number >= 1 && !answers[number]) answers[number] = match[2].toUpperCase();
+  }
+  return answers;
+};
+
+export const parseExcelAnswerKey = (buffer) => {
+  const workbook = XLSX.read(buffer, { type: 'buffer' });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  if (!sheet) return {};
+  const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+  const norm = (key) => String(key).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const keys = rows[0] ? Object.keys(rows[0]) : [];
+  const answerKey = keys.find((key) => /^(correct)?(answer|ans|key|option)$/.test(norm(key)));
+  const numberKey = keys.find((key) => /^(q|que|question|sr|sl|s)?(no|num|number)$/.test(norm(key)) || norm(key) === 'q');
+  if (answerKey) {
+    const answers = {};
+    rows.forEach((row, index) => {
+      const letter = String(row[answerKey]).trim().toUpperCase().replace(/^OPTION\s+/, '');
+      const number = numberKey ? Number(row[numberKey]) : index + 1;
+      if (['A', 'B', 'C', 'D'].includes(letter) && number >= 1 && !answers[number]) answers[number] = letter;
+    });
+    if (Object.keys(answers).length) return answers;
+  }
+  return parseAnswerKey(XLSX.utils.sheet_to_csv(sheet, { FS: ' ', blankrows: false }));
+};

@@ -205,6 +205,10 @@ export default function QuestionAssignmentForm({
   const [file, setFile] = useState(null);
   const [mode, setMode] = useState("questions");
   const [paper, setPaper] = useState(null);
+  const [keyFile, setKeyFile] = useState(null);
+  const [keyBusy, setKeyBusy] = useState(false);
+  const [keyMessage, setKeyMessage] = useState("");
+  const [keyUpload, setKeyUpload] = useState(null);
   const [loadingImport, setLoadingImport] = useState(false);
   const [error, setError] = useState("");
   const change = (key, value) =>
@@ -256,6 +260,39 @@ export default function QuestionAssignmentForm({
       setLoadingImport(false);
     }
   };
+  // Reads an answer key file and fills in the correct option of the multiple-choice questions, in question order.
+  const applyAnswerKey = async () => {
+    if (!keyFile) return setKeyMessage("Choose an answer key file first (PDF, DOCX or Excel).");
+    setKeyBusy(true);
+    setKeyMessage("");
+    try {
+      const body = new FormData();
+      body.append("file", keyFile);
+      const { answers } = await api("/question-banks/answer-key", { method: "POST", body });
+      const order = [
+        ...imported.map((question, index) => ({ question, index, list: "imported" })).filter((item) => item.question.selected !== false),
+        ...questions.map((question, index) => ({ question, index, list: "manual" })).filter((item) => item.question.questionText || questions.length === 1),
+      ];
+      let applied = 0;
+      const missing = [];
+      const importedNext = imported.map((question) => ({ ...question }));
+      const manualNext = questions.map((question) => ({ ...question }));
+      order.forEach((item, position) => {
+        const letter = answers[position + 1];
+        if (item.question.type !== "MCQ") return;
+        if (!letter) { missing.push(position + 1); return; }
+        (item.list === "imported" ? importedNext : manualNext)[item.index].correctAnswer = letter;
+        applied += 1;
+      });
+      setImported(importedNext);
+      setQuestions(manualNext);
+      setKeyMessage(applied ? `Answer key applied to ${applied} multiple-choice question${applied > 1 ? "s" : ""}.${missing.length ? ` No answer found for question ${missing.join(", ")}.` : ""} Check them below before creating.` : "The key was read, but there are no multiple-choice questions to apply it to yet. Add or import the questions first.");
+    } catch (keyError) {
+      setKeyMessage(keyError.message);
+    } finally {
+      setKeyBusy(false);
+    }
+  };
   const submit = async (event) => {
     event.preventDefault();
     setError("");
@@ -282,9 +319,15 @@ export default function QuestionAssignmentForm({
         const body = new FormData();
         body.append("file", paper);
         const uploaded = await api("/faculty/question-paper", { method: "POST", body });
+        let answerKey;
+        if (keyUpload) {
+          const keyBody = new FormData();
+          keyBody.append("file", keyUpload);
+          answerKey = (await api("/faculty/answer-key", { method: "POST", body: keyBody })).answerKey;
+        }
         await api("/faculty/assignments", {
           method: "POST",
-          body: JSON.stringify({ ...form, questions: [], questionPaper: uploaded.questionPaper }),
+          body: JSON.stringify({ ...form, questions: [], questionPaper: uploaded.questionPaper, ...(answerKey ? { answerKey } : {}) }),
         });
         return onSaved("Assignment created with the PDF question paper and students notified.");
       }
@@ -447,6 +490,9 @@ export default function QuestionAssignmentForm({
           <p>Students download this PDF and upload their answers as a file. It is not an MCQ quiz, so you mark it yourself.</p>
           <input type="file" accept=".pdf,application/pdf" required onChange={(event) => setPaper(event.target.files?.[0] || null)} />
           {paper && <small>{paper.name} · {Math.max(1, Math.round(paper.size / 1024))} KB</small>}
+          <h3 style={{ marginTop: 14 }}>Answer key (optional, private)</h3>
+          <p>Only you and administrators can open it. Students never see it.</p>
+          <input type="file" accept=".pdf,.docx,.doc,.xlsx,.xls" onChange={(event) => setKeyUpload(event.target.files?.[0] || null)} />
         </section>
       )}
       {mode === "questions" && <>
@@ -474,6 +520,15 @@ export default function QuestionAssignmentForm({
         </button>
       </section>
       <ImportedQuestions questions={imported} setQuestions={setImported} />
+      <section className="question-bank-import">
+        <h3>Import Answer Key</h3>
+        <p>Upload a key (PDF, DOCX or Excel) written like <code>1. B</code>, <code>2. C</code>, one per line. It fills in the correct option of the multiple-choice questions, in order.</p>
+        <input type="file" accept=".pdf,.docx,.xlsx,.xls" onChange={(event) => setKeyFile(event.target.files?.[0] || null)} />
+        <button type="button" className="secondary-button" onClick={applyAnswerKey} disabled={keyBusy}>
+          {keyBusy ? "Reading..." : <><FileUp size={16} /> Apply answer key</>}
+        </button>
+        {keyMessage && <small>{keyMessage}</small>}
+      </section>
       <section className="questions-section">
         <div className="question-section-heading">
           <h3>Questions</h3>

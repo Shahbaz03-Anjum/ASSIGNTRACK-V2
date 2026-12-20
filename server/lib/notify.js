@@ -32,13 +32,32 @@ export function markSeen(userId, type, refId) {
   return changed;
 }
 
-// Who has seen (opened) an assignment or announcement that was sent as a notification.
+// Who has seen (opened) an assignment or announcement. For an assignment every assigned student is listed, even one who was
+// added to the class later and never received a notification: opening the assignment or submitting work counts as seen.
 export function seenReport(type, refId) {
-  const rows = db.notifications
+  const rows = new Map();
+  const add = (studentId, seen, seenAt) => {
+    const user = db.users.find((item) => item.id === studentId);
+    const row = rows.get(studentId) || { studentId, name: user?.name || 'Student', loginId: user?.email?.split('@')[0] || '', seen: false, seenAt: null };
+    if (seen && !row.seen) { row.seen = true; row.seenAt = seenAt || row.seenAt; }
+    rows.set(studentId, row);
+  };
+  db.notifications
     .filter((notification) => { const ref = refOf(notification); return ref?.type === type && ref.id === refId; })
-    .map((notification) => {
-      const user = db.users.find((item) => item.id === notification.recipientId);
-      return { studentId: notification.recipientId, name: user?.name || 'Student', loginId: user?.email?.split('@')[0] || '', seen: Boolean(notification.read), seenAt: notification.readAt || null };
-    });
-  return { total: rows.length, seen: rows.filter((row) => row.seen).length, rows: rows.sort((a, b) => Number(a.seen) - Number(b.seen) || a.loginId.localeCompare(b.loginId)) };
+    .forEach((notification) => add(notification.recipientId, Boolean(notification.read), notification.readAt));
+  if (type === 'assignment') {
+    const assignment = db.assignments.find((item) => item.id === refId);
+    (assignment?.studentIds || []).forEach((studentId) => add(studentId, Boolean(assignment.seenBy?.[studentId]), assignment.seenBy?.[studentId]));
+    db.submissions.filter((item) => item.assignmentId === refId).forEach((item) => add(item.studentId, true, item.submittedAt));
+  }
+  const list = [...rows.values()];
+  return { total: list.length, seen: list.filter((row) => row.seen).length, rows: list.sort((a, b) => Number(a.seen) - Number(b.seen) || a.loginId.localeCompare(b.loginId)) };
+}
+
+// Remembers that a student opened an assignment, whether or not a notification exists for it.
+export function markAssignmentOpened(assignment, studentId) {
+  assignment.seenBy = assignment.seenBy || {};
+  if (assignment.seenBy[studentId]) return false;
+  assignment.seenBy[studentId] = now();
+  return true;
 }

@@ -303,3 +303,101 @@ describe('PDF question paper assignments', () => {
     assert.equal(none.status, 400);
   });
 });
+
+describe('new students on existing assignments', () => {
+  it('are notified, listed as seen once they open or submit, and shown to faculty', async () => {
+    const adminToken = await login('admin@aiktc.ac.in', 'Admin@123');
+    const facultyToken = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123');
+    const made = await call('POST', '/api/admin/students', { token: adminToken, body: { batchYear: 2024, departmentId: 'dept_bit', rollFrom: 61, name: 'Late Joiner', password: 'Temp1234' } });
+    assert.equal(made.status, 201);
+    const first = await login('24bit61@aiktc.ac.in', 'Temp1234');
+    await call('POST', '/api/auth/change-password', { token: first, body: { currentPassword: 'Temp1234', newPassword: 'MyOwn1234' } });
+    const studentToken = await login('24bit61@aiktc.ac.in', 'MyOwn1234');
+
+    const mine = (await call('GET', '/api/students/assignments', { token: studentToken })).data.assignments;
+    assert.ok(mine.length > 0, 'the new student should see the class assignments');
+    const open = mine.find((item) => new Date(item.deadline) > Date.now()) || mine[0];
+    assert.ok((await call('GET', '/api/notifications', { token: studentToken })).data.notifications.some((item) => /assigned to you/.test(item.message)));
+
+    const before = (await call('GET', `/api/faculty/seen/assignment/${open.id}`, { token: facultyToken })).data;
+    const row = (report) => report.rows.find((item) => item.loginId === '24bit61');
+    assert.ok(row(before), 'new student is listed for faculty');
+    assert.equal(row(before).seen, false);
+
+    assert.equal((await call('GET', `/api/students/assignments/${open.id}`, { token: studentToken })).status, 200);
+    const afterOpen = (await call('GET', `/api/faculty/seen/assignment/${open.id}`, { token: facultyToken })).data;
+    assert.equal(row(afterOpen).seen, true);
+    assert.equal(afterOpen.total, before.total);
+
+    // an assignment that never produced a notification still lists everybody, and a submission counts as seen
+    const other = mine.find((item) => item.id !== open.id) || open;
+    const form = new FormData();
+    form.append('file', new Blob([fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), 'fixtures/questions.pdf'))]), 'answers.pdf');
+    const submitted = await fetch(`${base}/api/students/assignments/${other.id}/submit`, { method: 'POST', headers: { Authorization: `Bearer ${studentToken}` }, body: form });
+    assert.equal(submitted.status, 201);
+    const report = (await call('GET', `/api/faculty/seen/assignment/${other.id}`, { token: facultyToken })).data;
+    assert.equal(row(report).seen, true);
+    const dashboard = (await call('GET', '/api/faculty/dashboard', { token: facultyToken })).data;
+    assert.ok(dashboard.submissions.some((item) => item.student.email === '24bit61@aiktc.ac.in'));
+  });
+});
+
+describe('answer keys', async () => {
+  const { parseAnswerKey } = await import('../lib/views.js');
+  const fixtures = path.resolve(path.dirname(new URL(import.meta.url).pathname), 'fixtures');
+  let facultyToken; let studentToken; let subject;
+  before(async () => {
+    facultyToken = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123');
+    studentToken = await login('24bit14@aiktc.ac.in', 'Student@123');
+    subject = (await call('GET', '/api/faculty/subjects', { token: facultyToken })).data.subjects[0].id;
+  });
+  const send = async (url, token, name, bytes) => {
+    const form = new FormData();
+    form.append('file', new Blob([bytes]), name);
+    const response = await fetch(base + url, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+    return { status: response.status, data: await response.json().catch(() => ({})) };
+  };
+
+  it('understands common answer-key layouts and ignores question text', () => {
+    assert.deepEqual(parseAnswerKey('1. B\n2) c\nQ3: D\n4 - a\n5. (B)'), { 1: 'B', 2: 'C', 3: 'D', 4: 'A', 5: 'B' });
+    assert.deepEqual(parseAnswerKey('1-A 2-B 3-C'), { 1: 'A', 2: 'B', 3: 'C' });
+    assert.deepEqual(parseAnswerKey('1. A dog is an animal\n2. What is HTML?'), {});
+  });
+
+  for (const [name, expected] of [['answer-key.docx', { 1: 'B', 2: 'C', 3: 'D', 4: 'A', 5: 'B' }], ['answer-key.pdf', { 1: 'B', 2: 'C', 3: 'D', 4: 'A', 5: 'B' }], ['answer-key.xlsx', { 1: 'B', 2: 'C', 3: 'D', 4: 'A', 5: 'B' }]]) {
+    it(`reads the answers from ${name}`, async () => {
+      const result = await send('/api/question-banks/answer-key', facultyToken, name, fs.readFileSync(path.join(fixtures, name)));
+      assert.equal(result.status, 200, JSON.stringify(result.data));
+      assert.deepEqual(result.data.answers, expected);
+    });
+  }
+
+  it('rejects fake files and student uploads', async () => {
+    assert.equal((await send('/api/question-banks/answer-key', facultyToken, 'key.pdf', 'not a pdf')).status, 400);
+    assert.equal((await send('/api/question-banks/answer-key', studentToken, 'key.pdf', fs.readFileSync(path.join(fixtures, 'answer-key.pdf')))).status, 403);
+  });
+
+  it('keeps an attached answer key file private from students', async () => {
+    const paper = await send('/api/faculty/question-paper', facultyToken, 'paper.pdf', fs.readFileSync(path.join(fixtures, 'questions.pdf')));
+    const key = await send('/api/faculty/answer-key', facultyToken, 'key.docx', fs.readFileSync(path.join(fixtures, 'answer-key.docx')));
+    assert.equal(key.status, 201, JSON.stringify(key.data));
+    const created = await call('POST', '/api/faculty/assignments', { token: facultyToken, body: { title: 'Paper with key', subjectId: subject, deadline: '2099-01-01T10:00', maximumMarks: 10, questions: [], questionPaper: paper.data.questionPaper, answerKey: key.data.answerKey } });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    const id = created.data.assignment.id;
+    assert.equal(created.data.assignment.answerKey.name, 'key.docx');
+    assert.equal(created.data.assignment.answerKey.file, undefined);
+    const own = await fetch(`${base}/api/assignments/${id}/answer-key`, { headers: { Authorization: `Bearer ${facultyToken}` } });
+    assert.equal(own.status, 200);
+    const asStudent = await fetch(`${base}/api/assignments/${id}/answer-key`, { headers: { Authorization: `Bearer ${studentToken}` } });
+    assert.equal(asStudent.status, 404);
+    const studentView = (await call('GET', '/api/students/assignments', { token: studentToken })).data.assignments.find((item) => item.id === id);
+    assert.equal(studentView.answerKey, undefined);
+  });
+
+  it('does not leak correct answers to students through their dashboard or submissions', async () => {
+    const dashboard = JSON.stringify((await call('GET', '/api/students/dashboard', { token: studentToken })).data);
+    const submissions = JSON.stringify((await call('GET', '/api/students/submissions', { token: studentToken })).data);
+    assert.doesNotMatch(dashboard, /correctAnswer/);
+    assert.doesNotMatch(submissions, /correctAnswer/);
+  });
+});

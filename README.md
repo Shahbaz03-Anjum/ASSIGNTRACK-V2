@@ -137,6 +137,11 @@ On first start with an empty database, an existing `assigntrack.json` is importe
 
 When creating an assignment, faculty can choose **Send a PDF of questions** instead of typing or importing questions. Students get a notification, download the PDF from the assignment, and upload their answers as a file; faculty mark it by hand. Only the assigned students, the faculty who owns it and admins can download the paper.
 
+## Answer keys
+
+- **MCQ quizzes:** in Create Assignment, use **Import Answer Key** with a PDF, DOCX or Excel key written like `1. B`, `2. C` (one per line; Excel can use a `Q No` and `Answer` column). It fills in the correct option of each multiple-choice question in order, and you can check them before creating.
+- **PDF question papers:** attach an optional answer key file. Only the faculty who owns the assignment and admins can download it; students never see it.
+
 ## Email notifications
 
 Every in-app notification is also emailed to the person's college address (or another address they set under **My Profile > Email notifications**). People can switch it off on their profile and admins can switch it off for everyone under **System & security**.

@@ -10,7 +10,7 @@ import { audit } from '../lib/audit.js';
 import { notify, seenReport } from '../lib/notify.js';
 import { marksHidden } from '../lib/visibility.js';
 import { checkUploadedFile } from '../lib/filecheck.js';
-import { ensureSubmissionFile, subjectFor, assignmentView, normalizeQuestion, validateQuestions, parseQuestionBank, parseExcelQuestionBank, upload } from '../lib/views.js';
+import { ensureSubmissionFile, subjectFor, assignmentView, normalizeQuestion, validateQuestions, parseQuestionBank, parseExcelQuestionBank, parseAnswerKey, parseExcelAnswerKey, upload } from '../lib/views.js';
 
 const app = express.Router();
 
@@ -134,6 +134,8 @@ app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => {
     return fail(res, 403, 'You can only create assignments for your assigned subjects.');
   const questionPaper = attachedPaper(req.body.questionPaper, req.user.id);
   if (questionPaper === undefined) return fail(res, 400, 'The question paper PDF could not be found. Please upload it again.');
+  const answerKey = attachedFile(req.body.answerKey, req.user.id, 'Answer key');
+  if (answerKey === undefined) return fail(res, 400, 'The answer key file could not be found. Please upload it again.');
   const questionError = questionPaper && !(Array.isArray(questions) && questions.length) ? null : validateQuestions(questions, maximumMarks);
   if (questionError) return fail(res, 400, questionError);
   const classSemesters =
@@ -166,6 +168,7 @@ app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => {
     studentIds: students,
     questions: Array.isArray(questions) ? questions.map(normalizeQuestion) : [],
     ...(questionPaper ? { questionPaper } : {}),
+    ...(answerKey ? { answerKey } : {}),
     allowedFileTypes: allowedFileTypes || ['pdf', 'docx', 'zip'],
     maxFileSize: Number(maxFileSize || 10),
     attemptsAllowed: Number(attemptsAllowed || 1),
@@ -195,6 +198,11 @@ app.put('/api/faculty/assignments/:id', auth, allow('faculty'), (req, res) => {
     const paper = attachedPaper(req.body.questionPaper, req.user.id);
     if (paper === undefined) return fail(res, 400, 'The question paper PDF could not be found. Please upload it again.');
     if (paper) assignment.questionPaper = paper; else if (assignment.questions?.length) delete assignment.questionPaper;
+  }
+  if (req.body.answerKey !== undefined) {
+    const key = attachedFile(req.body.answerKey, req.user.id, 'Answer key');
+    if (key === undefined) return fail(res, 400, 'The answer key file could not be found. Please upload it again.');
+    if (key) assignment.answerKey = key; else delete assignment.answerKey;
   }
   Object.assign(assignment, {
     title: req.body.title || assignment.title,
@@ -244,13 +252,61 @@ app.get('/api/assignments/:id/question-paper', auth, (req, res) => {
   if (!fs.existsSync(filePath)) return fail(res, 404, 'The question paper file is missing. Ask your faculty to upload it again.');
   return res.download(filePath, paper.name);
 });
-const attachedPaper = (value, facultyId) => {
+const attachedFile = (value, facultyId, defaultName) => {
   if (!value) return null;
   const file = path.basename(String(value.file || ''));
-  const mine = !db.assignments.some((item) => item.questionPaper?.file === file && item.facultyId !== facultyId);
+  const mine = !db.assignments.some((item) => (item.questionPaper?.file === file || item.answerKey?.file === file) && item.facultyId !== facultyId);
   if (!file || !mine || !fs.existsSync(path.join(uploadDir, file))) return undefined;
-  return { file, name: String(value.name || 'Question paper.pdf').slice(0, 120), size: Number(value.size) || fs.statSync(path.join(uploadDir, file)).size };
+  return { file, name: String(value.name || defaultName).slice(0, 120), size: Number(value.size) || fs.statSync(path.join(uploadDir, file)).size };
 };
+const attachedPaper = (value, facultyId) => attachedFile(value, facultyId, 'Question paper.pdf');
+
+// A private answer key file (PDF, Word or Excel) that only the faculty who owns the assignment and admins can open.
+app.post('/api/faculty/answer-key', auth, allow('faculty'), upload.single('file'), (req, res) => {
+  const extension = req.file ? path.extname(req.file.originalname).slice(1).toLowerCase() : '';
+  if (!req.file || !['pdf', 'docx', 'doc', 'xlsx', 'xls'].includes(extension)) {
+    if (req.file) fs.rmSync(req.file.path, { force: true });
+    return fail(res, 400, 'Please choose a PDF, Word or Excel answer key.');
+  }
+  if (!checkUploadedFile(req.file)) return fail(res, 400, 'That file does not look like a real PDF, Word or Excel document.');
+  return res.status(201).json({ answerKey: { file: req.file.filename, name: req.file.originalname, size: req.file.size } });
+});
+app.get('/api/assignments/:id/answer-key', auth, (req, res) => {
+  const assignment = db.assignments.find((item) => item.id === req.params.id);
+  const key = assignment?.answerKey;
+  const allowed = assignment && (req.user.role === 'admin' || (req.user.role === 'faculty' && assignment.facultyId === req.user.id));
+  if (!allowed || !key) return fail(res, 404, 'No answer key found for this assignment.');
+  const filePath = path.join(uploadDir, path.basename(key.file));
+  if (!fs.existsSync(filePath)) return fail(res, 404, 'The answer key file is missing. Upload it again.');
+  return res.download(filePath, key.name);
+});
+
+// Reads an answer key file and returns the answers it finds as { "1": "B", ... } so the form can fill in the correct options.
+app.post('/api/question-banks/answer-key', auth, allow('faculty'), upload.single('file'), async (req, res) => {
+  const extension = req.file ? path.extname(req.file.originalname).slice(1).toLowerCase() : '';
+  const cleanup = () => { if (req.file) fs.rmSync(req.file.path, { force: true }); };
+  if (!req.file || !['pdf', 'docx', 'xlsx', 'xls'].includes(extension)) { cleanup(); return fail(res, 400, 'Please upload a PDF, DOCX or Excel answer key.'); }
+  if (!checkUploadedFile(req.file)) return fail(res, 400, 'That file does not look like a real PDF, Word or Excel document.');
+  try {
+    const buffer = fs.readFileSync(req.file.path);
+    let answers;
+    if (extension === 'xlsx' || extension === 'xls') answers = parseExcelAnswerKey(buffer);
+    else if (extension === 'pdf') {
+      const parser = new PDFParse({ data: buffer });
+      const result = await parser.getText();
+      await parser.destroy();
+      answers = parseAnswerKey(result.text);
+    } else answers = parseAnswerKey((await mammoth.extractRawText({ buffer })).value);
+    cleanup();
+    const count = Object.keys(answers).length;
+    if (!count) return fail(res, 400, 'No answers were found. Write the key as "1. B", "2. C" and so on, one per line.');
+    return res.json({ answers, count });
+  } catch (error) {
+    cleanup();
+    console.error('Answer-key import error:', error.message);
+    return fail(res, 400, 'The answer key could not be read. Please check that it is a valid file.');
+  }
+});
 app.post('/api/question-banks/import', auth, allow('faculty'), upload.single('file'), async (req, res) => {
   if (!req.file) return fail(res, 400, 'Please upload a PDF, DOCX, or Excel question bank.');
   const extension = path.extname(req.file.originalname).slice(1).toLowerCase();

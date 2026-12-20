@@ -5,12 +5,14 @@ import { uploadDir } from '../lib/config.js';
 import { syncEnrollment } from '../lib/enrollment.js';
 import { allow, auth, fail, findUser, publicUser } from '../lib/http.js';
 import { db, id, now, save } from '../lib/store.js';
-import { markSeen } from '../lib/notify.js';
+import { markAssignmentOpened, markSeen } from '../lib/notify.js';
 import { forStudent, marksHidden } from '../lib/visibility.js';
 import { checkUploadedFile } from '../lib/filecheck.js';
 import { assignmentView, upload } from '../lib/views.js';
 
 const app = express.Router();
+// Students get the assignment without answer keys or other students' details.
+const assignmentViewFor = (assignmentId, studentId) => { const found = db.assignments.find((item) => item.id === assignmentId); return found ? assignmentView(found, studentId) : undefined; };
 
 app.get('/api/students/dashboard', auth, allow('student'), (req, res) => {
   const assignments = db.assignments
@@ -36,7 +38,7 @@ app.get('/api/students/dashboard', auth, allow('student'), (req, res) => {
   if (dueSoon.length) save();
   const submissions = db.submissions
     .filter((item) => item.studentId === req.user.id)
-    .map((item) => ({ ...forStudent(item), assignment: db.assignments.find((assignment) => assignment.id === item.assignmentId) }));
+    .map((item) => ({ ...forStudent(item), assignment: assignmentViewFor(item.assignmentId, req.user.id) }));
   const graded = submissions.filter((item) => item.status === 'graded');
   const average = graded.length
     ? Math.round(graded.reduce((sum, item) => sum + (item.marks / item.maximumMarks) * 100, 0) / graded.length)
@@ -110,7 +112,7 @@ app.get('/api/students/assignments', auth, allow('student'), (req, res) =>
 );
 app.get('/api/students/assignments/:id', auth, allow('student'), (req, res) => {
   const item = db.assignments.find((assignment) => assignment.id === req.params.id && assignment.studentIds.includes(req.user.id));
-  if (item && markSeen(req.user.id, 'assignment', item.id)) save();
+  if (item) { const a = markSeen(req.user.id, 'assignment', item.id); const b = markAssignmentOpened(item, req.user.id); if (a || b) save(); }
   return item ? res.json({ assignment: assignmentView(item, req.user.id) }) : fail(res, 404, 'Assignment not found.');
 });
 app.post('/api/students/assignments/:id/quiz-submit', auth, allow('student'), (req, res) => {
@@ -273,7 +275,7 @@ app.get('/api/students/submissions', auth, allow('student'), (req, res) =>
   res.json({
     submissions: db.submissions
       .filter((item) => item.studentId === req.user.id)
-      .map((item) => ({ ...forStudent(item), assignment: db.assignments.find((a) => a.id === item.assignmentId) })),
+      .map((item) => ({ ...forStudent(item), assignment: assignmentViewFor(item.assignmentId, req.user.id) })),
   }),
 );
 app.get('/api/students/grades', auth, allow('student'), (req, res) =>

@@ -1,4 +1,5 @@
 import { db } from './store.js';
+import { notify } from './notify.js';
 
 const shouldBeEnrolled = (subject, student) =>
   subject.active !== false && subject.academicYear === student.academicYear && (!subject.departmentId || subject.departmentId === student.departmentId);
@@ -16,7 +17,13 @@ export function syncEnrollment(student) {
       db.assignments
         .filter((assignment) => assignment.subjectId === subject.id && assignment.active !== false && Array.isArray(assignment.studentIds))
         .filter((assignment) => roster.length > 0 && roster.every((studentId) => assignment.studentIds.includes(studentId)))
-        .forEach((assignment) => assignment.studentIds.push(student.id));
+        .forEach((assignment) => {
+          assignment.studentIds.push(student.id);
+          // Tell the new student about work that was already posted, so it is tracked as seen / unseen for the faculty.
+          if (new Date(assignment.deadline) > Date.now()) {
+            notify([student.id], { title: 'New assignment posted', message: `${assignment.title} has been assigned to you.`, type: 'assignment', link: `/student/assignments/${assignment.id}`, ref: { type: 'assignment', id: assignment.id } });
+          }
+        });
       changed = true;
     } else if (!wanted && enrolled) {
       subject.studentIds = subject.studentIds.filter((studentId) => studentId !== student.id);
