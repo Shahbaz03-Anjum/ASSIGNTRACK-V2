@@ -75,11 +75,13 @@ authRouter.post('/logout', (_req, res) => res.json({ message: 'Logged out.' }));
 authRouter.post('/change-password', auth, async (req, res) => {
   const user = findUser(req.user.id);
   const { currentPassword, newPassword } = req.body || {};
+  const chosenName = String(req.body?.name || '').trim().slice(0, 80);
   if (!user.passwordHash || !(await bcrypt.compare(String(currentPassword || ''), user.passwordHash))) return fail(res, 401, 'Your current password is incorrect.');
   const problem = passwordProblem(newPassword);
   if (problem) return fail(res, 400, problem);
   if (newPassword === currentPassword) return fail(res, 400, 'Choose a new password that is different from the current one.');
   Object.assign(user, { passwordHash: await bcrypt.hash(String(newPassword), 10), mustChangePassword: false, updatedAt: now() });
+  if (chosenName && !user.name) user.name = chosenName;
   save();
   return res.json({ user: publicUser(user) });
 });

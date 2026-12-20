@@ -149,6 +149,23 @@ describe('profile, password reset and Google', () => {
     assert.equal(changed.status, 200);
     assert.equal((await login('24bit14@aiktc.ac.in', 'Chosen123')).data.user.mustChangePassword, false);
   });
+  it('creates a student with a temporary password who sets a name and password, then can change it again', async () => {
+    const made = await call('POST', '/api/admin/students', { token: adminToken, body: { batchYear: 2025, departmentId: 'dept_bit', rollFrom: 9, password: 'Temp1234' } });
+    assert.equal(made.status, 201);
+    assert.equal(made.data.created[0].email, '25bit09@aiktc.ac.in');
+    const first = await login('25bit09@aiktc.ac.in', 'Temp1234');
+    assert.equal(first.status, 200);
+    assert.equal(first.data.user.mustChangePassword, true);
+    assert.equal(first.data.user.name, '');
+    const set = await call('POST', '/api/auth/change-password', { token: first.data.token, body: { currentPassword: 'Temp1234', newPassword: 'MyOwn1234', name: 'Rita Shah' } });
+    assert.equal(set.status, 200);
+    assert.equal(set.data.user.name, 'Rita Shah');
+    const later = await login('25bit09@aiktc.ac.in', 'MyOwn1234');
+    assert.equal(later.data.user.mustChangePassword, false);
+    assert.equal((await call('POST', '/api/auth/change-password', { token: later.data.token, body: { currentPassword: 'wrong', newPassword: 'Another123' } })).status, 401);
+    assert.equal((await call('POST', '/api/auth/change-password', { token: later.data.token, body: { currentPassword: 'MyOwn1234', newPassword: 'Another123' } })).status, 200);
+    assert.equal((await login('25bit09@aiktc.ac.in', 'Another123')).status, 200);
+  });
   it('reports Google as unconfigured and redirects to the frontend with a message', async () => {
     assert.equal((await call('GET', '/api/auth/providers')).data.google, false);
     const redirect = await call('GET', '/api/auth/google', { manual: true });

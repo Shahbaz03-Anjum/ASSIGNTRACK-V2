@@ -3,7 +3,7 @@ import { Bell, BookOpen, CalendarDays, CheckCircle2, ClipboardList, FileText, Gr
 import { api } from './api';
 import FacultyDashboard from './FacultyDashboard';
 import AdminDashboard from './AdminDashboard';
-import ChangePassword from './ChangePassword';
+import ChangePassword, { ChangePasswordPanel } from './ChangePassword';
 import { Avatar, AvatarUploader } from './Avatar';
 import StudentPlanner from './StudentPlanner';
 import EmailSettings from './EmailSettings';
@@ -103,10 +103,10 @@ export default function PortalDashboard({ user: signedInUser, onLogout }) {
   else if (role === 'admin' && page === 'reports') content = <AdminReports />;
   else if (role === 'admin' && page === 'notifications') content = <AdminNotifications />;
   else if (role === 'admin' && page === 'security') content = <AdminSecurity onLogout={onLogout} />;
-  else if (role === 'admin' && page === 'profile') content = <><AvatarUploader user={user} onChange={setUser} /><EmailSettings /></>;
+  else if (role === 'admin' && page === 'profile') content = <><AvatarUploader user={user} onChange={setUser} /><EmailSettings /><ChangePasswordPanel /></>;
   else {
     const workspace = role === 'student' ? <StudentWorkspace user={user} page={page} setPage={setPage} /> : role === 'faculty' ? <FacultyDashboard user={user} page={page} setPage={setPage} /> : <AdminDashboard page={page} setPage={setPage} />;
-    content = page === 'profile' ? <><AvatarUploader user={user} onChange={setUser} /><EmailSettings />{workspace}</> : workspace;
+    content = page === 'profile' ? <><AvatarUploader user={user} onChange={setUser} /><EmailSettings /><ChangePasswordPanel />{workspace}</> : workspace;
   }
-  return <><Shell user={user} page={page} setPage={setPage} onLogout={onLogout}>{content}</Shell>{mustChange && <ChangePassword onDone={() => setMustChange(false)} onLogout={onLogout} />}</>;
+  return <><Shell user={user} page={page} setPage={setPage} onLogout={onLogout}>{content}</Shell>{mustChange && <ChangePassword needsName={!user.name} onDone={() => { setMustChange(false); api('/auth/me').then((data) => data?.user && setUser(data.user)).catch(() => {}); }} onLogout={onLogout} />}</>;
 }

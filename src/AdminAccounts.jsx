@@ -28,7 +28,7 @@ function StudentForm({ departments, reload, notify }) {
     setBusy(true);
     try {
       const data = await api('/admin/students', { method: 'POST', body: JSON.stringify({ batchYear: Number(form.batchYear), departmentId, rollFrom: from, rollTo: to, name: form.name, password: form.usePassword ? form.password : undefined }) });
-      setResult(data);
+      setResult({ ...data, usedPassword: form.usePassword && data.created.length ? form.password : '' });
       notify(data.created.length ? `${data.created.length} login ID(s) created.` : 'No new login IDs were created.');
       await reload();
     } catch (error) { notify(error.message); setResult(null); }
@@ -49,7 +49,7 @@ function StudentForm({ departments, reload, notify }) {
       {form.usePassword && <label>Temporary password<input required value={form.password} onChange={(event) => set({ password: event.target.value })} placeholder="At least 8 characters, letters and numbers" /></label>}
       <button className="primary-button" disabled={!valid || busy}><GraduationCap size={17} /> Create {count > 1 ? `${count} login IDs` : 'login ID'}</button>
     </form>
-    {result && <div style={{ marginTop: 14 }}><div className="result-box"><Check size={14} /> Created {result.created.length}. {result.created.length > 0 && 'Students can now activate their ID from the Create Account page or with Google.'}</div>{result.skipped.length > 0 && <div className="result-box warn">Skipped {result.skipped.length}: {result.skipped.slice(0, 6).map((item) => item.email.replace(DOMAIN, '')).join(', ')}{result.skipped.length > 6 && '…'} (already exist)</div>}</div>}
+    {result && <div style={{ marginTop: 14 }}><div className="result-box"><Check size={14} /> Created {result.created.length}. {result.created.length > 0 && (result.usedPassword ? <>Give each student their login ID and this temporary password: <code>{result.usedPassword}</code>. They will be asked to choose their own password (and enter their name) at first login.</> : 'Students can now activate their ID from the Create Account page or with Google.')}</div>{result.skipped.length > 0 && <div className="result-box warn">Skipped {result.skipped.length}: {result.skipped.slice(0, 6).map((item) => item.email.replace(DOMAIN, '')).join(', ')}{result.skipped.length > 6 && '…'} (already exist)</div>}</div>}
   </section>;
 }
 
