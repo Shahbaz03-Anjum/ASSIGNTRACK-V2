@@ -27,24 +27,36 @@ export default function StudentPlanner() {
   const addDay = (item, date, hours) => run(() => api(`/students/planner/${item.assignmentId}`, { method: 'PUT', body: JSON.stringify({ plannedDate: date, hours: Number(hours) }) }));
   const removeDay = (item, date) => run(() => api(`/students/planner/${item.assignmentId}?date=${date}`, { method: 'DELETE' }));
 
-  // Splits the unplanned hours of each task over the days before its deadline, always using the lightest day first.
+  // Fills each day only up to the student's daily study hours. Work is placed on the lightest day before the deadline first;
+  // when those days are full it carries on into the following days (marked "after deadline") instead of piling onto one day.
   const autoPlan = async () => {
     const totals = Object.fromEntries(days.map((day) => [day, loadOn(day)]));
+    const room = (day) => Math.floor((state.dailyHours - totals[day]) * 4) / 4;
+    const lightest = (pool) => pool.reduce((winner, day) => (totals[day] < totals[winner] ? day : winner), pool[0]);
+    const late = new Set();
+    let overflow = false;
     try {
       let next = state;
-      for (const item of unfinished) {
+      const queue = [...unfinished].sort((a, b) => new Date(a.deadline) - new Date(b.deadline));
+      for (const item of queue) {
         const lastDay = keyOf(new Date(item.deadline));
-        const pool = days.filter((day) => day <= lastDay);
-        const options = pool.length ? pool : [days[0]];
+        const before = days.filter((day) => day <= lastDay);
+        const after = days.filter((day) => day > lastDay);
         const added = {};
         let left = item.remainingHours;
         while (left > 0.001) {
-          const best = options.reduce((winner, day) => (totals[day] < totals[winner] ? day : winner), options[0]);
-          const free = state.dailyHours - totals[best];
-          const chunk = free >= 0.5 ? Math.min(left, free) : left;
-          totals[best] += chunk;
-          added[best] = (added[best] || 0) + chunk;
+          const open = (pool) => pool.filter((day) => room(day) >= 0.25);
+          let pool = open(before);
+          let isLate = false;
+          if (!pool.length) { pool = open(after); isLate = pool.length > 0; }
+          if (!pool.length) { pool = days; overflow = true; isLate = true; }
+          const day = isLate && pool === days ? lightest(pool) : (isLate ? pool[0] : lightest(pool));
+          const chunk = Math.round(Math.min(left, overflow && pool === days ? left : room(day)) * 100) / 100;
+          if (chunk <= 0) break;
+          totals[day] += chunk;
+          added[day] = (added[day] || 0) + chunk;
           left -= chunk;
+          if (isLate) late.add(item.title);
         }
         for (const [day, hours] of Object.entries(added)) {
           const existing = item.plans.find((plan) => plan.date === day)?.hours || 0;
@@ -52,7 +64,9 @@ export default function StudentPlanner() {
         }
       }
       setState(next);
-      setMessage('Plan created. Adjust any day you like.');
+      setMessage(overflow
+        ? 'Plan created, but there is more work than the next two weeks can hold at your daily limit. Some days are over the limit.'
+        : late.size ? `Plan created. ${[...late].join(', ')} cannot fit before the deadline at ${hoursText(state.dailyHours)} a day, so part of it is planned after the deadline.` : 'Plan created. Work is spread so no day goes over your daily limit.');
     } catch (error) { setMessage(error.message); }
   };
   const setCapacity = (value) => run(() => api('/students/planner-settings', { method: 'PUT', body: JSON.stringify({ dailyHours: Number(value) }) }));
@@ -72,7 +86,7 @@ export default function StudentPlanner() {
         <header><strong>{dayLabel(day)}</strong><small>{hoursText(hours)} / {hoursText(state.dailyHours)}</small></header>
         <div className="load-bar"><i style={{ width: `${Math.min(1, hours / state.dailyHours) * 100}%` }} /></div>
         {hours > state.dailyHours && <small className="over-note">Over your daily limit</small>}
-        {plannedOn(day).map(({ item, hours: planned }) => <div className="planner-chip" key={item.assignmentId}><span>{item.title}<small>{hoursText(planned)}</small></span><button type="button" onClick={() => removeDay(item, day)} aria-label={`Remove ${item.title} from this day`}>×</button></div>)}
+        {plannedOn(day).map(({ item, hours: planned }) => <div className="planner-chip" key={item.assignmentId}><span>{item.title}<small>{hoursText(planned)}{day > keyOf(new Date(item.deadline)) ? ' · after deadline' : ''}</small></span><button type="button" onClick={() => removeDay(item, day)} aria-label={`Remove ${item.title} from this day`}>×</button></div>)}
         {due.map((item) => <div className="due-tag" key={item.assignmentId}>Due: {item.title}</div>)}
       </article>;
     })}</div>
