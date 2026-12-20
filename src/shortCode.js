@@ -14,4 +14,4 @@ export function suggestShortCode(name) {
   return normalizeShortCode(code).slice(0, 8);
 }
 
-export const loginIdFor = (batchYear, shortCode, rollNo) => `${String(batchYear).slice(-2)}${shortCode}${rollNo}`;
+export const loginIdFor = (batchYear, shortCode, rollNo) => `${String(batchYear).slice(-2)}${shortCode}${String(rollNo).padStart(2, '0')}`;

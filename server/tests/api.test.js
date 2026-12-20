@@ -32,7 +32,7 @@ before(async () => {
 after(() => { server.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
 describe('identity helpers', async () => {
-  const { suggestShortCode, derivedClass, parseStudentLoginId } = await import('../lib/identity.js');
+  const { suggestShortCode, derivedClass, parseStudentLoginId, buildStudentLoginId } = await import('../lib/identity.js');
   it('suggests short forms from department names', () => {
     assert.equal(suggestShortCode('BSc IT'), 'bit');
     assert.equal(suggestShortCode('BSc Computer Science'), 'bcs');
@@ -46,6 +46,9 @@ describe('identity helpers', async () => {
     const parsed = parseStudentLoginId('24bit14@aiktc.ac.in', [{ id: 'd', shortCode: 'bit', name: 'BSc IT' }]);
     assert.equal(parsed.batchYear, 2024);
     assert.equal(parsed.rollNo, 14);
+    assert.equal(buildStudentLoginId(2024, 'bit', 5), '24bit05');
+    assert.equal(buildStudentLoginId(2024, 'bit', 14), '24bit14');
+    assert.equal(buildStudentLoginId(2024, 'bit', 105), '24bit105');
     assert.equal(parseStudentLoginId('24xyz14@aiktc.ac.in', [{ shortCode: 'bit' }]), null);
   });
 });
@@ -86,7 +89,7 @@ describe('departments and admin-created login IDs', () => {
   it('creates a range of student IDs and skips existing ones', async () => {
     const body = { batchYear: 2025, departmentId: department.id, rollFrom: 5, rollTo: 7 };
     const first = await call('POST', '/api/admin/students', { token: adminToken, body });
-    assert.deepEqual(first.data.created.map((item) => item.email), ['25bcs5@aiktc.ac.in', '25bcs6@aiktc.ac.in', '25bcs7@aiktc.ac.in']);
+    assert.deepEqual(first.data.created.map((item) => item.email), ['25bcs05@aiktc.ac.in', '25bcs06@aiktc.ac.in', '25bcs07@aiktc.ac.in']);
     const again = await call('POST', '/api/admin/students', { token: adminToken, body });
     assert.equal(again.data.created.length, 0);
     assert.equal(again.data.skipped.length, 3);
@@ -96,11 +99,11 @@ describe('departments and admin-created login IDs', () => {
     assert.equal((await call('POST', '/api/admin/students', { token: adminToken, body: { batchYear: 2025, departmentId: department.id, rollFrom: 9, rollTo: 3 } })).status, 400);
   });
   it('lets a student activate only an ID the admin created', async () => {
-    assert.equal((await login('25bcs5@aiktc.ac.in', 'Passw0rd1')).status, 403);
-    const claim = { name: 'Test Student', email: '25bcs5@aiktc.ac.in', academicYear: 'SY', semester: 'IV', password: 'Passw0rd1' };
+    assert.equal((await login('25bcs05@aiktc.ac.in', 'Passw0rd1')).status, 403);
+    const claim = { name: 'Test Student', email: '25bcs05@aiktc.ac.in', academicYear: 'SY', semester: 'IV', password: 'Passw0rd1' };
     assert.equal((await call('POST', '/api/auth/register', { body: claim })).status, 201);
     assert.equal((await call('POST', '/api/auth/register', { body: claim })).status, 409);
-    assert.equal((await login('25bcs5@aiktc.ac.in', 'Passw0rd1')).status, 200);
+    assert.equal((await login('25bcs05@aiktc.ac.in', 'Passw0rd1')).status, 200);
     const notCreated = await call('POST', '/api/auth/register', { body: { ...claim, email: '25bcs99@aiktc.ac.in' } });
     assert.equal(notCreated.status, 403);
   });

@@ -20,7 +20,7 @@ export function suggestShortCode(name) {
   return normalizeShortCode(code).slice(0, 8);
 }
 
-export const buildStudentLoginId = (batchYear, shortCode, rollNo) => `${String(batchYear).slice(-2)}${shortCode}${rollNo}`;
+export const buildStudentLoginId = (batchYear, shortCode, rollNo) => `${String(batchYear).slice(-2)}${shortCode}${String(rollNo).padStart(2, '0')}`;
 
 // Parses "24bit14@aiktc.ac.in" against the department list.
 export function parseStudentLoginId(email, departments) {
