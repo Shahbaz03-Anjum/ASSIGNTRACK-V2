@@ -133,6 +133,10 @@ On first start with an empty database, an existing `assigntrack.json` is importe
 - **Workload planner.** Students get a 14-day planner with a daily-hours limit and auto-plan; faculty get a deadline-load view that flags crowded days. Faculty can set an *estimated hours* value when creating an assignment.
 - **Hardening:** password reset by email (set `SMTP_*`), sessions that can be revoked, uploads checked against their real file type, CSV exports, and a Dockerfile with MongoDB.
 
+## PDF question papers
+
+When creating an assignment, faculty can choose **Send a PDF of questions** instead of typing or importing questions. Students get a notification, download the PDF from the assignment, and upload their answers as a file; faculty mark it by hand. Only the assigned students, the faculty who owns it and admins can download the paper.
+
 ## Email notifications
 
 Every in-app notification is also emailed to the person's college address (or another address they set under **My Profile > Email notifications**). People can switch it off on their profile and admins can switch it off for everyone under **System & security**.

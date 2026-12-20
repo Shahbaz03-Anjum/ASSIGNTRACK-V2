@@ -241,3 +241,65 @@ describe('Email notifications', async () => {
     assert.equal(sent.slice(before).filter((mail) => /Third notice/.test(mail.subject) && (mail.to === 'me@example.com' || mail.to === '24bit14@aiktc.ac.in')).length, 0);
   });
 });
+
+describe('PDF question paper assignments', () => {
+  const fixtures = path.resolve(path.dirname(new URL(import.meta.url).pathname), 'fixtures');
+  let facultyToken; let studentToken; let subject;
+  before(async () => {
+    facultyToken = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123');
+    studentToken = await login('24bit14@aiktc.ac.in', 'Student@123');
+    subject = (await call('GET', '/api/faculty/subjects', { token: facultyToken })).data.subjects[0].id;
+  });
+  const sendFile = async (url, token, name, bytes, field = 'file') => {
+    const form = new FormData();
+    form.append(field, new Blob([bytes]), name);
+    const response = await fetch(base + url, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+    return { status: response.status, data: await response.json().catch(() => ({})) };
+  };
+  const pdfBytes = () => fs.readFileSync(path.join(fixtures, 'questions.pdf'));
+
+  it('rejects a paper that is not a real PDF and a student upload', async () => {
+    assert.equal((await sendFile('/api/faculty/question-paper', facultyToken, 'fake.pdf', 'not a pdf')).status, 400);
+    assert.equal((await sendFile('/api/faculty/question-paper', facultyToken, 'notes.docx', pdfBytes())).status, 400);
+    assert.equal((await sendFile('/api/faculty/question-paper', studentToken, 'q.pdf', pdfBytes())).status, 403);
+  });
+
+  it('lets faculty send a PDF of questions, students download it and submit a file', async () => {
+    const uploaded = await sendFile('/api/faculty/question-paper', facultyToken, 'Unit 1 paper.pdf', pdfBytes());
+    assert.equal(uploaded.status, 201);
+    const created = await call('POST', '/api/faculty/assignments', { token: facultyToken, body: { title: 'Unit 1 written paper', subjectId: subject, deadline: '2099-01-01T10:00', maximumMarks: 50, questions: [], questionPaper: uploaded.data.questionPaper } });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    const assignment = created.data.assignment;
+    assert.equal(assignment.questionPaper.name, 'Unit 1 paper.pdf');
+    assert.equal(assignment.questionPaper.file, undefined);
+
+    const mine = (await call('GET', '/api/students/assignments', { token: studentToken })).data.assignments.find((item) => item.id === assignment.id);
+    assert.equal(mine.questionPaper.name, 'Unit 1 paper.pdf');
+    assert.ok((await call('GET', '/api/notifications', { token: studentToken })).data.notifications.some((item) => /Unit 1 written paper/.test(item.message) && /question paper/i.test(item.message)));
+
+    const download = await fetch(`${base}/api/assignments/${assignment.id}/question-paper`, { headers: { Authorization: `Bearer ${studentToken}` } });
+    assert.equal(download.status, 200);
+    assert.equal(Buffer.from(await download.arrayBuffer()).subarray(0, 4).toString(), '%PDF');
+
+    const answer = await sendFile(`/api/students/assignments/${assignment.id}/submit`, studentToken, 'answers.pdf', pdfBytes());
+    assert.equal(answer.status, 201, JSON.stringify(answer.data));
+    assert.equal(answer.data.submission.autoGraded, undefined);
+    assert.equal(answer.data.submission.status, 'submitted');
+  });
+
+  it('keeps the paper private from students who are not assigned', async () => {
+    const uploaded = await sendFile('/api/faculty/question-paper', facultyToken, 'Private.pdf', pdfBytes());
+    const other = (await call('GET', '/api/admin/users', { token: await login('admin@aiktc.ac.in', 'Admin@123') })).data.users.find((user) => user.email === '25bit32@aiktc.ac.in');
+    const created = await call('POST', '/api/faculty/assignments', { token: facultyToken, body: { title: 'Private paper', subjectId: subject, deadline: '2099-01-01T10:00', maximumMarks: 10, questions: [], studentIds: [other.id], questionPaper: uploaded.data.questionPaper } });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    const response = await fetch(`${base}/api/assignments/${created.data.assignment.id}/question-paper`, { headers: { Authorization: `Bearer ${studentToken}` } });
+    assert.equal(response.status, 404);
+  });
+
+  it('refuses a made-up paper reference and still needs questions otherwise', async () => {
+    const fake = await call('POST', '/api/faculty/assignments', { token: facultyToken, body: { title: 'Fake', subjectId: subject, deadline: '2099-01-01T10:00', maximumMarks: 10, questions: [], questionPaper: { file: '../../etc/passwd', name: 'x.pdf' } } });
+    assert.equal(fake.status, 400);
+    const none = await call('POST', '/api/faculty/assignments', { token: facultyToken, body: { title: 'Nothing', subjectId: subject, deadline: '2099-01-01T10:00', maximumMarks: 10, questions: [] } });
+    assert.equal(none.status, 400);
+  });
+});

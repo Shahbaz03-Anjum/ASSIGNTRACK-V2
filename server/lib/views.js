@@ -214,6 +214,7 @@ export const assignmentView = (assignment, studentId) => {
   const seen = studentId ? null : seenReport('assignment', assignment.id);
   return {
     ...assignment,
+    questionPaper: assignment.questionPaper ? { name: assignment.questionPaper.name, size: assignment.questionPaper.size } : null,
     subject: subjectFor(assignment.subjectId),
     faculty: publicUser(findUser(assignment.facultyId) || {}),
     questions: (assignment.questions || []).map((question) => {

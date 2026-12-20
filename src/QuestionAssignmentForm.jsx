@@ -11,6 +11,12 @@ const emptyQuestion = () => ({
   marks: 1,
   source: "manual",
 });
+// One week from now at 23:59, in the format a datetime-local input expects.
+const defaultDeadline = () => {
+  const date = new Date(Date.now() + 7 * 24 * 3600 * 1000);
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T23:59`;
+};
 const MARK_OPTIONS = Array.from({ length: 200 }, (_, index) => (index + 1) / 2);
 
 function Field({ label, children }) {
@@ -185,7 +191,7 @@ export default function QuestionAssignmentForm({
     subjectId: subjects[0]?.id || "",
     description: "",
     instructions: "",
-    deadline: "2026-09-18T23:59",
+    deadline: defaultDeadline(),
     maximumMarks: 20,
     maxFileSize: 10,
     attemptsAllowed: 1,
@@ -197,6 +203,8 @@ export default function QuestionAssignmentForm({
   const [questions, setQuestions] = useState([emptyQuestion()]);
   const [imported, setImported] = useState([]);
   const [file, setFile] = useState(null);
+  const [mode, setMode] = useState("questions");
+  const [paper, setPaper] = useState(null);
   const [loadingImport, setLoadingImport] = useState(false);
   const [error, setError] = useState("");
   const change = (key, value) =>
@@ -255,16 +263,31 @@ export default function QuestionAssignmentForm({
       return setError(
         "No subjects assigned to you. Please contact the administrator.",
       );
-    if (
-      !finalQuestions.length ||
-      finalQuestions.some((question) => !question.questionText.trim())
-    )
-      return setError("At least one question with text is required.");
-    if (finalQuestions.some((question) => Number(question.marks) <= 0))
-      return setError("Question marks must be greater than zero.");
-    if (totalMarks > Number(form.maximumMarks))
-      return setError("Total question marks cannot exceed maximum marks.");
+    if (mode === "pdf") {
+      if (!paper) return setError("Choose the PDF of questions to send to students.");
+      if (!/\.pdf$/i.test(paper.name)) return setError("The question paper must be a PDF file.");
+    } else {
+      if (
+        !finalQuestions.length ||
+        finalQuestions.some((question) => !question.questionText.trim())
+      )
+        return setError("At least one question with text is required.");
+      if (finalQuestions.some((question) => Number(question.marks) <= 0))
+        return setError("Question marks must be greater than zero.");
+      if (totalMarks > Number(form.maximumMarks))
+        return setError("Total question marks cannot exceed maximum marks.");
+    }
     try {
+      if (mode === "pdf") {
+        const body = new FormData();
+        body.append("file", paper);
+        const uploaded = await api("/faculty/question-paper", { method: "POST", body });
+        await api("/faculty/assignments", {
+          method: "POST",
+          body: JSON.stringify({ ...form, questions: [], questionPaper: uploaded.questionPaper }),
+        });
+        return onSaved("Assignment created with the PDF question paper and students notified.");
+      }
       const cleanQuestions = finalQuestions.map((question) => {
         const cleanQuestion = { ...question };
         delete cleanQuestion.selected;
@@ -414,6 +437,19 @@ export default function QuestionAssignmentForm({
           </select>
         </Field>
       )}
+      <div className="mode-switch" role="radiogroup" aria-label="How do you want to give the questions?">
+        <label className={mode === "questions" ? "active" : ""}><input type="radio" name="mode" checked={mode === "questions"} onChange={() => setMode("questions")} /> Type or import questions (MCQ / short / long)</label>
+        <label className={mode === "pdf" ? "active" : ""}><input type="radio" name="mode" checked={mode === "pdf"} onChange={() => setMode("pdf")} /> Send a PDF of questions</label>
+      </div>
+      {mode === "pdf" && (
+        <section className="question-bank-import">
+          <h3>Question paper (PDF)</h3>
+          <p>Students download this PDF and upload their answers as a file. It is not an MCQ quiz, so you mark it yourself.</p>
+          <input type="file" accept=".pdf,application/pdf" required onChange={(event) => setPaper(event.target.files?.[0] || null)} />
+          {paper && <small>{paper.name} · {Math.max(1, Math.round(paper.size / 1024))} KB</small>}
+        </section>
+      )}
+      {mode === "questions" && <>
       <section className="question-bank-import">
         <h3>Import Question Bank</h3>
         <p>Upload an existing question bank. PDF, DOCX, or Excel.</p>
@@ -468,6 +504,7 @@ export default function QuestionAssignmentForm({
           Total Question Marks: <strong>{totalMarks}</strong>
         </p>
       </section>
+      </>}
       {error && <p className="form-error">{error}</p>}
       <div className="form-actions">
         <button

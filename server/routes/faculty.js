@@ -9,6 +9,7 @@ import { db, id, now, save } from '../lib/store.js';
 import { audit } from '../lib/audit.js';
 import { notify, seenReport } from '../lib/notify.js';
 import { marksHidden } from '../lib/visibility.js';
+import { checkUploadedFile } from '../lib/filecheck.js';
 import { ensureSubmissionFile, subjectFor, assignmentView, normalizeQuestion, validateQuestions, parseQuestionBank, parseExcelQuestionBank, upload } from '../lib/views.js';
 
 const app = express.Router();
@@ -131,7 +132,9 @@ app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => {
   const subject = subjectFor(subjectId);
   if (!subject || !subject.active || subject.facultyId !== req.user.id)
     return fail(res, 403, 'You can only create assignments for your assigned subjects.');
-  const questionError = validateQuestions(questions, maximumMarks);
+  const questionPaper = attachedPaper(req.body.questionPaper, req.user.id);
+  if (questionPaper === undefined) return fail(res, 400, 'The question paper PDF could not be found. Please upload it again.');
+  const questionError = questionPaper && !(Array.isArray(questions) && questions.length) ? null : validateQuestions(questions, maximumMarks);
   if (questionError) return fail(res, 400, questionError);
   const classSemesters =
     targetClass === 'FY' ? ['I', 'II'] : targetClass === 'SY' ? ['III', 'IV'] : targetClass === 'TY' ? ['V', 'VI'] : null;
@@ -161,7 +164,8 @@ app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => {
     facultyId: req.user.id,
     targetClass: targetClass || 'all',
     studentIds: students,
-    questions: questions.map(normalizeQuestion),
+    questions: Array.isArray(questions) ? questions.map(normalizeQuestion) : [],
+    ...(questionPaper ? { questionPaper } : {}),
     allowedFileTypes: allowedFileTypes || ['pdf', 'docx', 'zip'],
     maxFileSize: Number(maxFileSize || 10),
     attemptsAllowed: Number(attemptsAllowed || 1),
@@ -172,7 +176,7 @@ app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => {
     updatedAt: now(),
   };
   db.assignments.push(assignment);
-  notify(students, { title: 'New assignment posted', message: `${title} has been assigned to you.`, type: 'assignment', link: `/student/assignments/${assignment.id}`, ref: { type: 'assignment', id: assignment.id } });
+  notify(students, { title: 'New assignment posted', message: questionPaper ? `${title} has been assigned to you. Download the question paper (PDF) and upload your answers.` : `${title} has been assigned to you.`, type: 'assignment', link: `/student/assignments/${assignment.id}`, ref: { type: 'assignment', id: assignment.id } });
   save();
   res.status(201).json({ assignment: assignmentView(assignment) });
 });
@@ -186,6 +190,11 @@ app.put('/api/faculty/assignments/:id', auth, allow('faculty'), (req, res) => {
     const questionError = validateQuestions(req.body.questions, maximumMarks);
     if (questionError) return fail(res, 400, questionError);
     assignment.questions = req.body.questions.map(normalizeQuestion);
+  }
+  if (req.body.questionPaper !== undefined) {
+    const paper = attachedPaper(req.body.questionPaper, req.user.id);
+    if (paper === undefined) return fail(res, 400, 'The question paper PDF could not be found. Please upload it again.');
+    if (paper) assignment.questionPaper = paper; else if (assignment.questions?.length) delete assignment.questionPaper;
   }
   Object.assign(assignment, {
     title: req.body.title || assignment.title,
@@ -217,6 +226,31 @@ app.delete('/api/faculty/assignments/:id', auth, allow('faculty'), (req, res) =>
 app.get('/api/faculty/subjects', auth, allow('faculty'), (req, res) =>
   res.json({ subjects: db.subjects.filter((item) => item.facultyId === req.user.id && item.active) }),
 );
+// A PDF of questions that faculty attach to an assignment instead of typing or importing questions.
+app.post('/api/faculty/question-paper', auth, allow('faculty'), upload.single('file'), (req, res) => {
+  if (!req.file || path.extname(req.file.originalname).slice(1).toLowerCase() !== 'pdf') {
+    if (req.file) fs.rmSync(req.file.path, { force: true });
+    return fail(res, 400, 'Please choose a PDF file.');
+  }
+  if (!checkUploadedFile(req.file)) return fail(res, 400, 'That file does not look like a real PDF.');
+  return res.status(201).json({ questionPaper: { file: req.file.filename, name: req.file.originalname, size: req.file.size } });
+});
+app.get('/api/assignments/:id/question-paper', auth, (req, res) => {
+  const assignment = db.assignments.find((item) => item.id === req.params.id);
+  const paper = assignment?.questionPaper;
+  const allowed = assignment && (req.user.role === 'admin' || (req.user.role === 'faculty' && assignment.facultyId === req.user.id) || (req.user.role === 'student' && assignment.active !== false && assignment.studentIds.includes(req.user.id)));
+  if (!allowed || !paper) return fail(res, 404, 'No question paper found for this assignment.');
+  const filePath = path.join(uploadDir, path.basename(paper.file));
+  if (!fs.existsSync(filePath)) return fail(res, 404, 'The question paper file is missing. Ask your faculty to upload it again.');
+  return res.download(filePath, paper.name);
+});
+const attachedPaper = (value, facultyId) => {
+  if (!value) return null;
+  const file = path.basename(String(value.file || ''));
+  const mine = !db.assignments.some((item) => item.questionPaper?.file === file && item.facultyId !== facultyId);
+  if (!file || !mine || !fs.existsSync(path.join(uploadDir, file))) return undefined;
+  return { file, name: String(value.name || 'Question paper.pdf').slice(0, 120), size: Number(value.size) || fs.statSync(path.join(uploadDir, file)).size };
+};
 app.post('/api/question-banks/import', auth, allow('faculty'), upload.single('file'), async (req, res) => {
   if (!req.file) return fail(res, 400, 'Please upload a PDF, DOCX, or Excel question bank.');
   const extension = path.extname(req.file.originalname).slice(1).toLowerCase();
