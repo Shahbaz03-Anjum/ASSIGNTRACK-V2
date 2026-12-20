@@ -129,6 +129,9 @@ app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => {
   } = req.body;
   if (!title || !subjectId || !deadline || !maximumMarks)
     return fail(res, 400, 'Title, subject, deadline, and maximum marks are required.');
+  const dueAt = new Date(deadline).getTime();
+  if (Number.isNaN(dueAt)) return fail(res, 400, 'Please enter a valid deadline.');
+  if (dueAt < Date.now() - 5 * 60 * 1000) return fail(res, 400, 'The deadline has already passed. Choose today or a later date and time.');
   const subject = subjectFor(subjectId);
   if (!subject || !subject.active || subject.facultyId !== req.user.id)
     return fail(res, 403, 'You can only create assignments for your assigned subjects.');

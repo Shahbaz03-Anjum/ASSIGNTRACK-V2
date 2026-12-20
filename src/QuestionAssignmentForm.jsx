@@ -11,12 +11,13 @@ const emptyQuestion = () => ({
   marks: 1,
   source: "manual",
 });
-// One week from now at 23:59, in the format a datetime-local input expects.
-const defaultDeadline = () => {
-  const date = new Date(Date.now() + 7 * 24 * 3600 * 1000);
+// Date inputs start from the present moment, in the format a datetime-local input expects.
+const localStamp = (date) => {
   const pad = (value) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T23:59`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
+// Today at 23:59 by default, so the form already carries the present date.
+const defaultDeadline = () => { const end = new Date(); end.setHours(23, 59, 0, 0); return localStamp(end); };
 const MARK_OPTIONS = Array.from({ length: 200 }, (_, index) => (index + 1) / 2);
 
 function Field({ label, children }) {
@@ -392,6 +393,7 @@ export default function QuestionAssignmentForm({
           <input
             type="datetime-local"
             required
+            min={localStamp(new Date())}
             value={form.deadline}
             onChange={(event) => change("deadline", event.target.value)}
           />

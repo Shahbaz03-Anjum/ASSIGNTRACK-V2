@@ -401,3 +401,14 @@ describe('answer keys', async () => {
     assert.doesNotMatch(submissions, /correctAnswer/);
   });
 });
+
+describe('assignment deadlines', () => {
+  it('rejects a deadline that has already passed or is not a date', async () => {
+    const token = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123');
+    const subject = (await call('GET', '/api/faculty/subjects', { token })).data.subjects[0].id;
+    const body = (deadline) => ({ title: 'Deadline check', subjectId: subject, deadline, maximumMarks: 2, questions: [{ questionText: 'Q?', type: 'Short Answer', marks: 2 }] });
+    assert.equal((await call('POST', '/api/faculty/assignments', { token, body: body('2020-01-01T10:00') })).status, 400);
+    assert.equal((await call('POST', '/api/faculty/assignments', { token, body: body('not a date') })).status, 400);
+    assert.equal((await call('POST', '/api/faculty/assignments', { token, body: body(new Date(Date.now() + 86400000).toISOString()) })).status, 201);
+  });
+});
