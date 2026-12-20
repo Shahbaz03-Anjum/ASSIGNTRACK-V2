@@ -19,3 +19,17 @@
 @media (max-width:900px) { .portal-sidebar { width:230px; }.portal-content { padding:28px 22px; }.stats-grid { grid-template-columns:repeat(2,1fr); }.content-grid { grid-template-columns:1fr; } }
 @media (max-width:640px) { .portal-sidebar { position:fixed; inset:0 auto 0 0; transform:translateX(-100%); transition:transform .2s ease; z-index:90; width:260px; }.portal-sidebar.open { transform:translateX(0); }.mobile-menu { display:block; }.portal-header { padding:0 17px; }.header-search { display:none; }.portal-content { padding:25px 15px 50px; }.page-heading { align-items:flex-start; flex-direction:column; gap:14px; }.page-heading h1 { font-size:25px; }.stats-grid { gap:9px; }.stat-card { padding:14px; gap:8px; }.stat-card strong { font-size:21px; }.stat-card small { display:none; }.panel { padding:16px; }.row-date { display:none; }.assignment-row { gap:8px; }.profile-form,.form-grid { grid-template-columns:1fr; }.profile-form label:nth-child(1),.profile-form .primary-button { grid-column:auto; }.student-cards { grid-template-columns:1fr; }.notice { left:15px; right:15px; top:83px; }.modal { padding:23px 18px; } }
 @media (max-width:640px) { .calendar-layout { grid-template-columns:1fr; }.calendar-day-panel { border-left:0; border-top:1px solid var(--line); padding:16px 0 0; }.calendar-cell { min-height:52px; padding:7px; } }
+
+/* Keep the sidebar the height of the screen: the menu scrolls inside it, and the theme / settings / logout buttons stay in view. */
+.portal-sidebar { position: sticky; top: 0; height: 100vh; align-self: flex-start; overflow: hidden; }
+.portal-sidebar nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; scrollbar-width: thin; scrollbar-color: #3a3157 transparent; }
+.portal-sidebar-bottom { flex: none; margin-top: 10px; }
+.portal-brand, .portal-role { flex: none; }
+@media (max-height: 820px) {
+  .portal-sidebar { padding-top: 18px; padding-bottom: 12px; }
+  .portal-brand { padding-bottom: 16px; }
+  .portal-role { margin-bottom: 12px; padding: 8px 12px; }
+  .portal-sidebar button { padding-top: 9px; padding-bottom: 9px; }
+  .portal-sidebar nav { gap: 2px; }
+}
+@media (max-width: 640px) { .portal-sidebar { position: fixed; height: 100dvh; } }
