@@ -32,7 +32,7 @@ app.get('/api/students/dashboard', auth, allow('student'), (req, res) => {
         type: 'deadline',
         read: false,
         createdAt: now(),
-        link: '/student/assignments',
+        link: `/student/assignments/${assignment.id}`,
       });
   });
   if (dueSoon.length) save();

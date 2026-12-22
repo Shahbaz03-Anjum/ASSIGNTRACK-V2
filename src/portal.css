@@ -33,3 +33,4 @@
   .portal-sidebar nav { gap: 2px; }
 }
 @media (max-width: 640px) { .portal-sidebar { position: fixed; height: 100dvh; } }
+.new-tag{font-style:normal;font-size:.7rem;font-weight:700;margin-left:8px;padding:2px 8px;border-radius:999px;background:#a78bfa;color:#120f24;vertical-align:middle}

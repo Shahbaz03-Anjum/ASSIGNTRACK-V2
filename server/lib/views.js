@@ -233,6 +233,7 @@ export const assignmentView = (assignment, studentId) => {
     submission,
     ...(seen ? { seen: { seen: seen.seen, total: seen.total } } : {}),
     ...(studentId ? assignmentStatus(assignment, submission) : {}),
+    ...(studentId ? { isNew: !submission && Date.now() - new Date(assignment.createdAt).getTime() < 3 * 86400000 } : {}),
   };
 };
 const questionTypes = new Set(['MCQ', 'Short Answer', 'Long Answer']);
