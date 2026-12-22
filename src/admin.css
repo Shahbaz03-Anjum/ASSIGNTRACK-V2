@@ -20,3 +20,4 @@
 .portal-app.dark .acct-tabs button,.portal-app.dark .acct-actions button,.portal-app.dark .link-btn,.portal-app.dark .filters input,.portal-app.dark .filters select { background:#1b2030; color:#dfe3f0; border-color:#2e3550; }
 .portal-app.dark .acct-tabs button.active { background:var(--accent); color:#fff; }
 .portal-app.dark .id-preview { background:#241d3d; border-color:#43397a; color:#d5c9ff; } .portal-app.dark .id-preview code { background:#17132a; border-color:#43397a; }
+fieldset.year-pick{border:1px solid var(--border,#2a2f45);border-radius:10px;padding:8px 12px;margin:0}fieldset.year-pick legend{font-size:.85rem;opacity:.8;padding:0 6px}.question-empty{opacity:.7;font-size:.9rem}

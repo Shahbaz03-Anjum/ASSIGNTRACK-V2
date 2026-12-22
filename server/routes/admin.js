@@ -66,7 +66,7 @@ adminRouter.post('/students', async (req, res) => {
   if (!department || department.active === false) return fail(res, 400, 'Please choose an active department.');
   if (!Number.isInteger(rollFrom) || !Number.isInteger(rollTo) || rollFrom < 1 || rollTo > 999 || rollTo < rollFrom) return fail(res, 400, 'Roll numbers must be whole numbers from 1 to 999, and "to" cannot be smaller than "from".');
   if (rollTo - rollFrom + 1 > MAX_BULK) return fail(res, 400, `You can create at most ${MAX_BULK} login IDs at once.`);
-  const problem = password ? passwordProblem(password) : null;
+  const problem = password ? passwordProblem(password, { temporary: true }) : null;
   if (problem) return fail(res, 400, problem);
   const passwordHash = password ? await bcrypt.hash(String(password), 10) : null;
   const created = [];
@@ -100,7 +100,7 @@ adminRouter.post('/users', async (req, res) => {
   if (!department && !req.body?.department) return fail(res, 400, 'Please choose a department.');
   if (parseStudentLoginId(email, db.departments)) return fail(res, 400, 'That login ID looks like a student ID. Use the Students form for student accounts.');
   if (db.users.some((item) => item.email.toLowerCase() === email)) return fail(res, 409, 'This login ID already exists.');
-  const problem = password ? passwordProblem(password) : null;
+  const problem = password ? passwordProblem(password, { temporary: true }) : null;
   if (problem) return fail(res, 400, problem);
   const nextNumber = db.users.reduce((max, item) => Math.max(max, Number(/^FAC-(\d+)$/.exec(item.facultyId || '')?.[1] || 0)), 0) + 1;
   const user = {

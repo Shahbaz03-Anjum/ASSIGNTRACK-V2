@@ -41,10 +41,12 @@ export function derivedClass(batchYear, date = new Date()) {
   return { academicYear, semester: semesters[month >= 5 && month <= 10 ? 0 : 1] };
 }
 
-export function passwordProblem(password) {
+// A temporary password only has to meet the minimum length, because the user must replace it at first login.
+export function passwordProblem(password, { temporary = false } = {}) {
   const value = String(password || '');
   const minimum = settings().minPasswordLength;
   if (value.length < minimum) return `Password must be at least ${minimum} characters long.`;
+  if (temporary) return null;
   if (!/[A-Za-z]/.test(value) || !/[0-9]/.test(value)) return 'Password must contain at least one letter and one number.';
   return null;
 }

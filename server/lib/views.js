@@ -223,7 +223,8 @@ export const assignmentView = (assignment, studentId) => {
       const safeQuestion = { ...question };
       if (safeQuestion.type === 'Multiple Choice') safeQuestion.type = 'MCQ';
       if (Array.isArray(safeQuestion.options) && safeQuestion.options.length === 4) safeQuestion.type = 'MCQ';
-      if (studentId && safeQuestion.marks) safeQuestion.questionText = `${safeQuestion.questionText} (Marks: ${safeQuestion.marks})`;
+      // Students see the marks of written questions, but never the marks of multiple-choice questions.
+      if (studentId && safeQuestion.marks && safeQuestion.type !== 'MCQ') safeQuestion.questionText = `${safeQuestion.questionText} (Marks: ${safeQuestion.marks})`;
       delete safeQuestion.category;
       delete safeQuestion.tags;
       if (studentId) delete safeQuestion.correctAnswer;
@@ -277,7 +278,10 @@ export const validateQuestions = (questions, maximumMarks) => {
     return 'Total question marks cannot exceed maximum marks.';
   return null;
 };
-export const parseQuestionBank = (text) => {
+export const parseQuestionBank = (fullText) => {
+  // A file can hold the questions followed by an "Answer Key" section; split it so key lines are not read as questions.
+  const { body, key } = splitKeySection(fullText);
+  const text = body;
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.replace(/\s+/g, ' ').trim())
@@ -286,7 +290,15 @@ export const parseQuestionBank = (text) => {
   let current = null;
   const parseType = importedQuestionType;
   const push = () => {
-    if (current?.questionText) questions.push(current);
+    if (current?.questionText) {
+      // "Answer: Paris" written as option text instead of a letter.
+      if (current.type === 'MCQ' && !current.correctAnswer && current.rawAnswer) {
+        const wanted = current.rawAnswer.toLowerCase();
+        const found = (current.options || []).findIndex((option) => option.toLowerCase() === wanted);
+        if (found >= 0) current.correctAnswer = String.fromCharCode(65 + found);
+      }
+      questions.push(current);
+    }
     current = null;
   };
   lines.forEach((line) => {
@@ -297,6 +309,7 @@ export const parseQuestionBank = (text) => {
       const questionText = (markMatch ? match[2].slice(0, markMatch.index) : match[2]).trim();
       const typeMatch = questionText.match(/\s*[[(]\s*(multiple choice|mcq|short answer|long answer)\s*[\])]\s*$/i);
       current = {
+        number: Number(match[1]),
         questionText: (typeMatch ? questionText.slice(0, typeMatch.index) : questionText).trim(),
         type: typeMatch ? parseType(typeMatch[1]) : 'Short Answer',
         marks: markMatch ? Number(markMatch[1]) : 1,
@@ -311,20 +324,32 @@ export const parseQuestionBank = (text) => {
       current.type = parseType(typeLine[1]);
       return;
     }
-    const option = line.match(/^([A-D])[.)]\s*(.+)$/i);
+    const option = line.match(/^\(?([A-D])[.)]\s*(.+)$/i);
     if (option && current) {
       current.type = 'MCQ';
       current.options = [...(current.options || []), option[2].trim()];
       return;
     }
-    const answer = line.match(/^(?:answer|correct answer)\s*[:-]?\s*([A-D])\b/i);
-    if (answer && current) {
-      current.correctAnswer = answer[1].toUpperCase();
+    const answerLine = line.match(/^(?:correct\s+)?(?:ans(?:wer)?|correct\s+(?:option|choice))\s*(?:is\s*)?[:.\-\u2013]?\s*(.+)$/i);
+    if (answerLine && current) {
+      const value = answerLine[1].replace(/^option\s+/i, '').trim();
+      const letter = value.match(/^\(?([A-D])(?:[).,;:\s]|$)/i);
+      if (letter) current.correctAnswer = letter[1].toUpperCase();
+      else current.rawAnswer = value;
       return;
     }
-    if (current && !current.options?.length && !/^answer/i.test(line)) current.questionText += ` ${line}`;
+    if (current && !current.options?.length) current.questionText += ` ${line}`;
   });
   push();
+  // Answers listed in a separate key section are matched to the questions by number (or by order when numbers are missing).
+  if (key) {
+    const answers = parseAnswerKey(key);
+    questions.forEach((question, index) => {
+      if (question.type !== 'MCQ' || question.correctAnswer) return;
+      const letter = answers[question.number] || (questions.every((item) => !item.number) ? answers[index + 1] : undefined);
+      if (letter) question.correctAnswer = letter;
+    });
+  }
   return questions.map((question, index) => normalizeQuestion({ ...question, id: id(`imported_${index}`) }, index));
 };
 export const parseExcelQuestionBank = (buffer) => {
@@ -374,14 +399,44 @@ export const upload = multer({
 });
 
 
-// Reads an answer key such as "1. B", "Q2: c", "3) (D)" or "1-A 2-B 3-C" and returns { 1: 'B', 2: 'C', ... }.
-// A letter only counts when it ends the line or is followed by the next number, so a question like "1. A dog is..." is ignored.
+// Splits text that holds questions followed by an answer key (a heading such as "Answer Key" or "Answers") into the question part and the key part.
+// A file that is only a key, with the heading as its title, comes back with an empty body.
+const KEY_HEADING = /^(?:[#*\s]*)(?:.{0,45}?\s)?(?:answer\s*keys?|answers|answer\s*sheet|solutions?|correct\s+answers|model\s+answers)\s*(?:\([^)]*\))?\s*[:.\-\u2013\u2014*]*\s*$/i;
+export const splitKeySection = (text) => {
+  const lines = String(text || '').split(/\r?\n/);
+  let at = -1;
+  lines.forEach((line, index) => { if (KEY_HEADING.test(line.trim())) at = index; });
+  if (at < 0) return { body: String(text || ''), key: '' };
+  const key = lines.slice(at + 1).join('\n');
+  // A heading with no answers after it is just a title or a stray word, not a key section.
+  if (!/\d\s*[.):\-\u2013\u2014=|\t ]\s*\(?[A-Da-d]\b/.test(key)) return { body: String(text || ''), key: '' };
+  return { body: lines.slice(0, at).join('\n'), key };
+};
+
+// Reads an answer key written in the usual ways and returns { 1: 'B', 2: 'C', ... }:
+// "1. B", "Q2: c", "3) (D)", "1-A 2-B 3-C", "4. B) Hyper Text...", "Q5. Answer: C", "6 - Option A", a table "Q.No | Answer", or numbers on one line with the letters on the next.
+// A bare letter only counts when it is followed by punctuation, the end of the line or the next number, so a question like "1. A dog is..." is ignored.
+const ENTRY_HEAD = String.raw`(?:^|[\s,;|(\[])(?:q(?:uestion)?\.?\s*)?(\d{1,3})\s*(?:[.):\-\u2013\u2014=|]\s*|\s+)`;
+const CUE = String.raw`(?:(?:the\s+)?(?:correct\s+)?(?:ans(?:wer)?|option|choice)\s*(?:is\s*)?[:.\-\u2013\u2014=]*\s*)`;
+const strictEntry = new RegExp(`${ENTRY_HEAD}${CUE}?[(\\[]?\\s*([A-Da-d])(?=\\s*(?:[)\\].:,;|\\-\\u2013\\u2014]|$)|\\s+[(\\[]?(?:q(?:uestion)?\\.?\\s*)?\\d)`, 'gim');
+const cuedEntry = new RegExp(`${ENTRY_HEAD}${CUE}[(\\[]?\\s*([A-Da-d])(?![A-Za-z0-9])`, 'gim');
 export const parseAnswerKey = (text) => {
+  const source = String(text || '').replace(/--\s*\d+\s+of\s+\d+\s*--/gi, '\n').replace(/\u00a0/g, ' ');
   const answers = {};
-  const pattern = /(?:^|[\s,;(])(?:q(?:uestion)?\.?\s*)?(\d{1,3})\s*[.):\-\u2013=\t]*\s*\(?\s*(?:option\s+|ans(?:wer)?\s*[:-]?\s*)?([A-Da-d])\)?(?=\s*(?:$|[,;.]|\s\(?(?:q(?:uestion)?\.?\s*)?\d))/gim;
-  for (const match of String(text || '').matchAll(pattern)) {
-    const number = Number(match[1]);
-    if (number >= 1 && !answers[number]) answers[number] = match[2].toUpperCase();
+  for (const pattern of [strictEntry, cuedEntry]) {
+    for (const match of source.matchAll(pattern)) {
+      const number = Number(match[1]);
+      if (number >= 1 && !answers[number]) answers[number] = match[2].toUpperCase();
+    }
+  }
+  if (Object.keys(answers).length) return answers;
+  // Table read column by column: a line of numbers followed by a line of letters.
+  const rows = source.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  for (let index = 0; index + 1 < rows.length; index += 1) {
+    const numbers = rows[index].split(/[\s,|]+/).filter(Boolean);
+    const letters = rows[index + 1].split(/[\s,|]+/).filter(Boolean);
+    if (numbers.length >= 2 && numbers.length === letters.length && numbers.every((value) => /^\d{1,3}$/.test(value)) && letters.every((value) => /^[A-Da-d]$/.test(value)))
+      numbers.forEach((value, position) => { if (!answers[Number(value)]) answers[Number(value)] = letters[position].toUpperCase(); });
   }
   return answers;
 };

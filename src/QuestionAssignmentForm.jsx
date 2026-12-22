@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FileUp, Plus, Trash2 } from "lucide-react";
 import { api } from "./api";
+import { groupByYear, subjectLabel } from "./subjects";
 import "./question-form.css";
 
 const emptyQuestion = () => ({
@@ -199,7 +200,7 @@ export default function QuestionAssignmentForm({
     estimatedHours: "",
     allowedFileTypes: ["pdf", "docx", "zip"],
     targetClass: "all",
-    studentIds: students.map((student) => student.id),
+    studentIds: students.filter((student) => (subjects[0]?.studentIds || []).includes(student.id)).map((student) => student.id),
   });
   const [questions, setQuestions] = useState([emptyQuestion()]);
   const [imported, setImported] = useState([]);
@@ -214,20 +215,24 @@ export default function QuestionAssignmentForm({
   const [error, setError] = useState("");
   const change = (key, value) =>
     setForm((current) => ({ ...current, [key]: value }));
-  const classStudents = (targetClass) => {
-    if (targetClass === "all") return students;
-    const semesters = targetClass === "FY" ? ["I", "II"] : targetClass === "SY" ? ["III", "IV"] : ["V", "VI"];
-    return students.filter((student) => semesters.includes(String(student.semester || "").toUpperCase()));
-  };
+  const subject = subjects.find((item) => item.id === form.subjectId) || subjects[0];
+  // Only the students of the chosen subject's batch can receive the assignment.
+  const subjectStudents = students.filter((student) => (subject?.studentIds || []).includes(student.id));
   const selectClass = (targetClass) => {
     change("targetClass", targetClass);
-    if (targetClass !== "individual") change("studentIds", classStudents(targetClass).map((student) => student.id));
+    if (targetClass !== "individual") change("studentIds", subjectStudents.map((student) => student.id));
   };
-  const manualQuestions = questions.filter(
-    (question) => question.questionText || questions.length === 1,
-  );
+  const selectSubject = (subjectId) => {
+    const next = subjects.find((item) => item.id === subjectId);
+    setForm((current) => ({ ...current, subjectId, targetClass: "all", studentIds: students.filter((student) => (next?.studentIds || []).includes(student.id)).map((student) => student.id) }));
+  };
   const selectedImported = imported.filter(
     (question) => question.selected !== false,
+  );
+  // The blank starter card only counts while nothing has been imported, so importing never adds an extra empty slot.
+  const keepBlankCard = (list) => list.length === 1 && !imported.length;
+  const manualQuestions = questions.filter(
+    (question) => question.questionText || keepBlankCard(questions),
   );
   const finalQuestions = [...selectedImported, ...manualQuestions];
   const totalMarks = finalQuestions.reduce(
@@ -255,6 +260,8 @@ export default function QuestionAssignmentForm({
       setImported(
         result.questions.map((question) => ({ ...question, selected: true })),
       );
+      // Drop the untouched starter card so the imported questions are not followed by an empty slot.
+      setQuestions((current) => current.filter((question) => question.questionText.trim() || question.options?.some((option) => option.trim())));
     } catch (importError) {
       setError(importError.message);
     } finally {
@@ -272,7 +279,7 @@ export default function QuestionAssignmentForm({
       const { answers } = await api("/question-banks/answer-key", { method: "POST", body });
       const order = [
         ...imported.map((question, index) => ({ question, index, list: "imported" })).filter((item) => item.question.selected !== false),
-        ...questions.map((question, index) => ({ question, index, list: "manual" })).filter((item) => item.question.questionText || questions.length === 1),
+        ...questions.map((question, index) => ({ question, index, list: "manual" })).filter((item) => item.question.questionText || keepBlankCard(questions)),
       ];
       let applied = 0;
       const missing = [];
@@ -328,7 +335,7 @@ export default function QuestionAssignmentForm({
         }
         await api("/faculty/assignments", {
           method: "POST",
-          body: JSON.stringify({ ...form, questions: [], questionPaper: uploaded.questionPaper, ...(answerKey ? { answerKey } : {}) }),
+          body: JSON.stringify({ ...form, studentIds: form.targetClass === "individual" ? form.studentIds : [], questions: [], questionPaper: uploaded.questionPaper, ...(answerKey ? { answerKey } : {}) }),
         });
         return onSaved("Assignment created with the PDF question paper and students notified.");
       }
@@ -339,7 +346,7 @@ export default function QuestionAssignmentForm({
       });
       await api("/faculty/assignments", {
         method: "POST",
-        body: JSON.stringify({ ...form, questions: cleanQuestions }),
+        body: JSON.stringify({ ...form, studentIds: form.targetClass === "individual" ? form.studentIds : [], questions: cleanQuestions }),
       });
       onSaved("Assignment created and students notified.");
     } catch (submitError) {
@@ -361,12 +368,16 @@ export default function QuestionAssignmentForm({
             <select
               required
               value={form.subjectId}
-              onChange={(event) => change("subjectId", event.target.value)}
+              onChange={(event) => selectSubject(event.target.value)}
             >
-              {subjects.map((subject) => (
-                <option key={subject.id} value={subject.id}>
-                  {subject.name}
-                </option>
+              {groupByYear(subjects).map((group) => (
+                <optgroup key={group.code} label={`${group.name} (${group.code})`}>
+                  {group.subjects.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {subjectLabel(item)}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           ) : (
@@ -450,15 +461,12 @@ export default function QuestionAssignmentForm({
           }
         />
       </Field>
-      <Field label="Assign to class">
+      <Field label={`Assign to${subject ? ` ${subject.academicYear || "TY"} students of ${subject.name}` : ""}`}>
         <select
-          value={form.targetClass}
+          value={form.targetClass === "individual" ? "individual" : "all"}
           onChange={(event) => selectClass(event.target.value)}
         >
-          <option value="all">All students ({students.length})</option>
-          <option value="FY">FY ({classStudents("FY").length})</option>
-          <option value="SY">SY ({classStudents("SY").length})</option>
-          <option value="TY">TY ({classStudents("TY").length})</option>
+          <option value="all">Whole {subject?.academicYear || "TY"} class ({subjectStudents.length} students)</option>
           <option value="individual">Choose individual students</option>
         </select>
       </Field>
@@ -474,7 +482,7 @@ export default function QuestionAssignmentForm({
               )
             }
           >
-            {students.map((student) => (
+            {subjectStudents.map((student) => (
               <option key={student.id} value={student.id}>
                 {student.name} · Semester {student.semester || "-"}
               </option>
@@ -544,6 +552,7 @@ export default function QuestionAssignmentForm({
             <Plus size={16} /> Add Question
           </button>
         </div>
+        {!questions.length && <p className="question-empty">{imported.length ? "Imported questions are listed above. Use Add Question to type more." : "No questions yet. Use Add Question."}</p>}
         {questions.map((question, index) => (
           <QuestionCard
             key={index}

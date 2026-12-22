@@ -214,34 +214,38 @@ app.post('/api/students/assignments/:id/quiz-submit', auth, allow('student'), (r
 app.post('/api/students/assignments/:id/submit', auth, allow('student'), upload.single('file'), (req, res) => {
   const assignment = db.assignments.find((item) => item.id === req.params.id && item.active && item.studentIds.includes(req.user.id));
   if (!assignment) return fail(res, 404, 'Assignment not found.');
-  const isQuiz =
-    Boolean(req.body.answers) ||
-    (assignment.questions?.length > 0 &&
-      assignment.questions.every((question) => question.type === 'MCQ' || question.type === 'Multiple Choice'));
+  const questions = assignment.questions || [];
+  const mcqs = questions.filter((question) => question.type === 'MCQ' || question.type === 'Multiple Choice');
+  // A pure quiz is graded automatically; an assignment that mixes MCQs with written questions needs a file as well.
+  const isQuiz = mcqs.length > 0 && mcqs.length === questions.length;
   let answers = {};
-  if (isQuiz) {
+  if (mcqs.length) {
     try {
       answers = Object.fromEntries(
-        Object.entries(JSON.parse(req.body.answers || '{}')).map(([key, value]) => [key, String(value).trim().toUpperCase()]),
+        Object.entries(typeof req.body.answers === 'string' ? JSON.parse(req.body.answers || '{}') : req.body.answers || {}).map(([key, value]) => [key, String(value).trim().toUpperCase()]),
       );
     } catch {
       return fail(res, 400, 'Quiz answers could not be read.');
     }
-    if (assignment.questions.some((question) => !['A', 'B', 'C', 'D'].includes(answers[question.id])))
-      return fail(res, 400, 'Please answer every question before submitting.');
-  } else if (!req.file) return fail(res, 400, 'Please upload a PDF, document, presentation, or ZIP file.');
-  else if (!checkUploadedFile(req.file)) return fail(res, 400, 'That file does not look like a real PDF, Office document or ZIP. Please upload the original file.');
+    const missing = mcqs.filter((question) => !['A', 'B', 'C', 'D'].includes(answers[question.id])).length;
+    if (missing) return fail(res, 400, `Please answer every multiple-choice question before submitting (${missing} not answered).`);
+  }
+  if (!isQuiz) {
+    if (!req.file) return fail(res, 400, 'Please upload a PDF, document, presentation, or ZIP file.');
+    if (!checkUploadedFile(req.file)) return fail(res, 400, 'That file does not look like a real PDF, Office document or ZIP. Please upload the original file.');
+  }
   const attempts = db.submissions.filter((item) => item.assignmentId === assignment.id && item.studentId === req.user.id);
   if (attempts.length >= assignment.attemptsAllowed) return fail(res, 400, 'You have used all allowed submission attempts.');
   const isLate = Date.now() > new Date(assignment.deadline).getTime();
-  const correctAnswers = isQuiz ? assignment.questions.filter((question) => answers[question.id] === question.correctAnswer).length : 0;
+  const correctAnswers = mcqs.filter((question) => answers[question.id] === String(question.correctAnswer || '').trim().toUpperCase()).length;
   const quizMarks = isQuiz ? Math.round((correctAnswers / assignment.questions.length) * assignment.maximumMarks * 100) / 100 : null;
   const submission = {
     id: id('submission'),
     assignmentId: assignment.id,
     studentId: req.user.id,
     file: req.file ? { name: req.file.originalname, path: req.file.filename, size: req.file.size, type: req.file.mimetype } : null,
-    answers: isQuiz ? answers : {},
+    answers: mcqs.length ? answers : {},
+    ...(mcqs.length && !isQuiz ? { mcqCorrect: correctAnswers, mcqTotal: mcqs.length } : {}),
     comment: String(req.body.comment || ''),
     submittedAt: now(),
     attemptNumber: attempts.length + 1,

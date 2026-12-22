@@ -10,7 +10,7 @@ import { audit } from '../lib/audit.js';
 import { notify, seenReport } from '../lib/notify.js';
 import { marksHidden } from '../lib/visibility.js';
 import { checkUploadedFile } from '../lib/filecheck.js';
-import { ensureSubmissionFile, subjectFor, assignmentView, normalizeQuestion, validateQuestions, parseQuestionBank, parseExcelQuestionBank, parseAnswerKey, parseExcelAnswerKey, upload } from '../lib/views.js';
+import { ensureSubmissionFile, subjectFor, assignmentView, normalizeQuestion, validateQuestions, parseQuestionBank, parseExcelQuestionBank, parseAnswerKey, parseExcelAnswerKey, splitKeySection, upload } from '../lib/views.js';
 
 const app = express.Router();
 
@@ -103,7 +103,7 @@ app.patch('/api/faculty/doubts/:id', auth, allow('faculty'), (req, res) => {
     type: 'doubt',
     read: false,
     createdAt: now(),
-    link: '/student/notifications',
+    link: '/student/doubts',
   });
   save();
   res.json({ doubt });
@@ -111,6 +111,14 @@ app.patch('/api/faculty/doubts/:id', auth, allow('faculty'), (req, res) => {
 app.get('/api/faculty/assignments', auth, allow('faculty'), (req, res) =>
   res.json({ assignments: db.assignments.filter((item) => item.facultyId === req.user.id).map((item) => assignmentView(item)) }),
 );
+// Students an assignment can go to: the subject's own roster (its batch and department), optionally narrowed to chosen students.
+const audienceFor = (subject, requested) => {
+  const roster = subject.studentIds || [];
+  if (!Array.isArray(requested) || !requested.length) return { students: [...roster] };
+  const outside = requested.filter((studentId) => !roster.includes(studentId));
+  if (outside.length) return { error: `${outside.length} selected student(s) are not enrolled in ${subject.name} (${subject.academicYear || 'TY'}). Choose students from this subject's class.` };
+  return { students: [...new Set(requested)] };
+};
 app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => {
   const {
     title,
@@ -120,7 +128,6 @@ app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => {
     deadline,
     maximumMarks,
     studentIds,
-    targetClass,
     allowedFileTypes,
     maxFileSize,
     attemptsAllowed,
@@ -141,23 +148,10 @@ app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => {
   if (answerKey === undefined) return fail(res, 400, 'The answer key file could not be found. Please upload it again.');
   const questionError = questionPaper && !(Array.isArray(questions) && questions.length) ? null : validateQuestions(questions, maximumMarks);
   if (questionError) return fail(res, 400, questionError);
-  const classSemesters =
-    targetClass === 'FY' ? ['I', 'II'] : targetClass === 'SY' ? ['III', 'IV'] : targetClass === 'TY' ? ['V', 'VI'] : null;
-  const classStudents = classSemesters
-    ? db.users.filter((user) => user.role === 'student' && classSemesters.includes(String(user.semester || '').toUpperCase()))
-    : [];
-  const students = classSemesters
-    ? classStudents.map((student) => student.id)
-    : Array.isArray(studentIds) && studentIds.length
-      ? studentIds
-      : subject.studentIds || [];
-  if (
-    students.some((studentId) => {
-      const student = findUser(studentId);
-      return !student || student.role !== 'student';
-    })
-  )
-    return fail(res, 400, 'Assigned students must be valid student accounts.');
+  // The audience always comes from the subject's own class: its batch and department, never students of other years.
+  const audience = audienceFor(subject, studentIds);
+  if (audience.error) return fail(res, 400, audience.error);
+  const students = audience.students;
   const assignment = {
     id: id('assignment'),
     title,
@@ -167,7 +161,7 @@ app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => {
     deadline,
     maximumMarks: Number(maximumMarks),
     facultyId: req.user.id,
-    targetClass: targetClass || 'all',
+    targetClass: Array.isArray(studentIds) && studentIds.length && students.length < (subject.studentIds || []).length ? 'individual' : 'all',
     studentIds: students,
     questions: Array.isArray(questions) ? questions.map(normalizeQuestion) : [],
     ...(questionPaper ? { questionPaper } : {}),
@@ -207,6 +201,8 @@ app.put('/api/faculty/assignments/:id', auth, allow('faculty'), (req, res) => {
     if (key === undefined) return fail(res, 400, 'The answer key file could not be found. Please upload it again.');
     if (key) assignment.answerKey = key; else delete assignment.answerKey;
   }
+  const audienceUpdate = Array.isArray(req.body.studentIds) ? audienceFor(subject, req.body.studentIds) : { students: assignment.studentIds };
+  if (audienceUpdate.error) return fail(res, 400, audienceUpdate.error);
   Object.assign(assignment, {
     title: req.body.title || assignment.title,
     subjectId: subject.id,
@@ -217,7 +213,7 @@ app.put('/api/faculty/assignments/:id', auth, allow('faculty'), (req, res) => {
     allowedFileTypes: req.body.allowedFileTypes || assignment.allowedFileTypes,
     maxFileSize: Number(req.body.maxFileSize || assignment.maxFileSize),
     attemptsAllowed: Number(req.body.attemptsAllowed || assignment.attemptsAllowed),
-    studentIds: Array.isArray(req.body.studentIds) ? req.body.studentIds : assignment.studentIds,
+    studentIds: audienceUpdate.students,
     estimatedHours: req.body.estimatedHours === undefined ? assignment.estimatedHours : Math.min(100, Math.max(0, Number(req.body.estimatedHours) || 0)),
     updatedAt: now(),
   });
@@ -235,7 +231,12 @@ app.delete('/api/faculty/assignments/:id', auth, allow('faculty'), (req, res) =>
   res.json({ message: 'Assignment deactivated.' });
 });
 app.get('/api/faculty/subjects', auth, allow('faculty'), (req, res) =>
-  res.json({ subjects: db.subjects.filter((item) => item.facultyId === req.user.id && item.active) }),
+  res.json({
+    subjects: db.subjects
+      .filter((item) => item.facultyId === req.user.id && item.active)
+      .map((item) => ({ ...item, academicYear: item.academicYear || 'TY', departmentName: db.departments.find((department) => department.id === item.departmentId)?.name || '' }))
+      .sort((a, b) => ['FY', 'SY', 'TY'].indexOf(a.academicYear) - ['FY', 'SY', 'TY'].indexOf(b.academicYear) || a.name.localeCompare(b.name)),
+  }),
 );
 // A PDF of questions that faculty attach to an assignment instead of typing or importing questions.
 app.post('/api/faculty/question-paper', auth, allow('faculty'), upload.single('file'), (req, res) => {
@@ -293,16 +294,24 @@ app.post('/api/question-banks/answer-key', auth, allow('faculty'), upload.single
   try {
     const buffer = fs.readFileSync(req.file.path);
     let answers;
+    let text = '';
     if (extension === 'xlsx' || extension === 'xls') answers = parseExcelAnswerKey(buffer);
-    else if (extension === 'pdf') {
-      const parser = new PDFParse({ data: buffer });
-      const result = await parser.getText();
-      await parser.destroy();
-      answers = parseAnswerKey(result.text);
-    } else answers = parseAnswerKey((await mammoth.extractRawText({ buffer })).value);
+    else {
+      if (extension === 'pdf') {
+        const parser = new PDFParse({ data: buffer });
+        const result = await parser.getText();
+        await parser.destroy();
+        text = result.text;
+      } else text = (await mammoth.extractRawText({ buffer })).value;
+      // A file with the questions and the key together: read only the key part.
+      answers = parseAnswerKey(splitKeySection(text).key || text);
+    }
     cleanup();
     const count = Object.keys(answers).length;
-    if (!count) return fail(res, 400, 'No answers were found. Write the key as "1. B", "2. C" and so on, one per line.');
+    if (!count) {
+      if (extension === 'pdf' && !text.replace(/--\s*\d+\s+of\s+\d+\s*--/g, '').trim()) return fail(res, 400, 'This PDF has no readable text (it may be a scanned image). Upload a PDF saved from Word or Docs, a DOCX, or an Excel file.');
+      return fail(res, 400, `No answers were found in this file. Write the key as "1. B", "2. C" and so on. The file starts with: "${text.replace(/\s+/g, ' ').trim().slice(0, 80)}"`);
+    }
     return res.json({ answers, count });
   } catch (error) {
     cleanup();

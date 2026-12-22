@@ -14,6 +14,7 @@ function StudentForm({ departments, reload, notify }) {
   const [form, setForm] = useState({ batchYear: thisYear, departmentId: '', rollFrom: '', rollTo: '', name: '', password: '', usePassword: false });
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const departmentId = form.departmentId || active[0]?.id || '';
   const department = active.find((item) => item.id === departmentId);
   const from = Number(form.rollFrom);
@@ -26,12 +27,13 @@ function StudentForm({ departments, reload, notify }) {
   const submit = async (event) => {
     event.preventDefault();
     setBusy(true);
+    setError('');
     try {
       const data = await api('/admin/students', { method: 'POST', body: JSON.stringify({ batchYear: Number(form.batchYear), departmentId, rollFrom: from, rollTo: to, name: form.name, password: form.usePassword ? form.password : undefined }) });
       setResult({ ...data, usedPassword: form.usePassword && data.created.length ? form.password : '' });
       notify(data.created.length ? `${data.created.length} login ID(s) created.` : 'No new login IDs were created.');
       await reload();
-    } catch (error) { notify(error.message); setResult(null); }
+    } catch (caught) { notify(caught.message); setError(caught.message); setResult(null); }
     setBusy(false);
   };
 
@@ -46,9 +48,10 @@ function StudentForm({ departments, reload, notify }) {
       <div className="id-preview">{valid ? <>Login ID{count > 1 ? 's' : ''}: {preview.map((item) => <code key={item}>{item}</code>)}{count > 3 && <> … {count - 3} more</>}<small>{count} account{count > 1 ? 's' : ''} will be created. Format: batch year + department short form + roll number.</small></> : 'Choose a batch year, department and roll number to preview the login ID.'}</div>
       {count === 1 && <label>Student name (optional)<input value={form.name} onChange={(event) => set({ name: event.target.value })} /></label>}
       <label className="check-row"><input type="checkbox" checked={form.usePassword} onChange={(event) => set({ usePassword: event.target.checked })} /> Set a temporary password now (otherwise the student activates the ID via Create Account or Google)</label>
-      {form.usePassword && <label>Temporary password<input required value={form.password} onChange={(event) => set({ password: event.target.value })} placeholder="At least 8 characters, letters and numbers" /></label>}
+      {form.usePassword && <label>Temporary password<input required value={form.password} onChange={(event) => set({ password: event.target.value })} placeholder="At least 8 characters. The student must change it at first login." /></label>}
       <button className="primary-button" disabled={!valid || busy}><GraduationCap size={17} /> Create {count > 1 ? `${count} login IDs` : 'login ID'}</button>
     </form>
+    {error && <div className="result-box warn" role="alert" style={{ marginTop: 14 }}>{error}</div>}
     {result && <div style={{ marginTop: 14 }}><div className="result-box"><Check size={14} /> Created {result.created.length}. {result.created.length > 0 && (result.usedPassword ? <>Give each student their login ID and this temporary password: <code>{result.usedPassword}</code>. They will be asked to choose their own password (and enter their name) at first login.</> : 'Students can now activate their ID from the Create Account page or with Google.')}</div>{result.skipped.length > 0 && <div className="result-box warn">Skipped {result.skipped.length}: {result.skipped.slice(0, 6).map((item) => item.email.replace(DOMAIN, '')).join(', ')}{result.skipped.length > 6 && '…'} (already exist)</div>}</div>}
   </section>;
 }

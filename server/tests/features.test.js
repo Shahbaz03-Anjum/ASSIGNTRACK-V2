@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'assigntrack-features-'));
@@ -29,7 +30,7 @@ before(async () => {
   admin = await login('admin@aiktc.ac.in', 'Admin@123');
   faculty = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123');
   student = await login('24bit14@aiktc.ac.in', 'Student@123');
-  subjectId = (await call('GET', '/api/faculty/subjects', { token: faculty })).data.subjects[0].id;
+  subjectId = (await call('GET', '/api/faculty/subjects', { token: faculty })).data.subjects.find((item) => item.id === 'sub_web').id;
 });
 after(() => { server.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
@@ -217,7 +218,7 @@ describe('Email notifications', async () => {
   it('emails everyone by default, honours opt-out and a custom address', async () => {
     const studentToken = await login('24bit14@aiktc.ac.in', 'Student@123');
     const facultyToken = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123');
-    const sub = (await call('GET', '/api/faculty/subjects', { token: facultyToken })).data.subjects[0].id;
+    const sub = (await call('GET', '/api/faculty/subjects', { token: facultyToken })).data.subjects.find((item) => item.id === 'sub_web').id;
     const announce = (title) => call('POST', '/api/faculty/announcements', { token: facultyToken, body: { subjectId: sub, title, message: 'Body text' } });
     const toStudent = () => sent.filter((mail) => mail.to === '24bit14@aiktc.ac.in' || mail.to === 'me@example.com');
 
@@ -248,7 +249,7 @@ describe('PDF question paper assignments', () => {
   before(async () => {
     facultyToken = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123');
     studentToken = await login('24bit14@aiktc.ac.in', 'Student@123');
-    subject = (await call('GET', '/api/faculty/subjects', { token: facultyToken })).data.subjects[0].id;
+    subject = (await call('GET', '/api/faculty/subjects', { token: facultyToken })).data.subjects.find((item) => item.id === 'sub_web').id;
   });
   const sendFile = async (url, token, name, bytes, field = 'file') => {
     const form = new FormData();
@@ -349,7 +350,7 @@ describe('answer keys', async () => {
   before(async () => {
     facultyToken = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123');
     studentToken = await login('24bit14@aiktc.ac.in', 'Student@123');
-    subject = (await call('GET', '/api/faculty/subjects', { token: facultyToken })).data.subjects[0].id;
+    subject = (await call('GET', '/api/faculty/subjects', { token: facultyToken })).data.subjects.find((item) => item.id === 'sub_web').id;
   });
   const send = async (url, token, name, bytes) => {
     const form = new FormData();
@@ -405,10 +406,122 @@ describe('answer keys', async () => {
 describe('assignment deadlines', () => {
   it('rejects a deadline that has already passed or is not a date', async () => {
     const token = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123');
-    const subject = (await call('GET', '/api/faculty/subjects', { token })).data.subjects[0].id;
+    const subject = (await call('GET', '/api/faculty/subjects', { token })).data.subjects.find((item) => item.id === 'sub_web').id;
     const body = (deadline) => ({ title: 'Deadline check', subjectId: subject, deadline, maximumMarks: 2, questions: [{ questionText: 'Q?', type: 'Short Answer', marks: 2 }] });
     assert.equal((await call('POST', '/api/faculty/assignments', { token, body: body('2020-01-01T10:00') })).status, 400);
     assert.equal((await call('POST', '/api/faculty/assignments', { token, body: body('not a date') })).status, 400);
     assert.equal((await call('POST', '/api/faculty/assignments', { token, body: body(new Date(Date.now() + 86400000).toISOString()) })).status, 201);
+  });
+});
+
+describe('reported fixes: temporary passwords, answer keys, MCQ rules, batches, doubts', () => {
+  const fx = (name) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', name));
+  const upload = async (url, token, name, data) => {
+    const form = new FormData();
+    form.append('file', new Blob([data]), name);
+    const response = await fetch(base + url, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+    return { status: response.status, data: await response.json().catch(() => ({})) };
+  };
+  let adminToken; let facultyToken; let studentToken;
+  before(async () => {
+    adminToken = await login('admin@aiktc.ac.in', 'Admin@123');
+    facultyToken = await login('rahul.sharma@aiktc.ac.in', 'Faculty@123');
+    studentToken = await login('24bit14@aiktc.ac.in', 'Student@123');
+  });
+
+  it('accepts a simple temporary password such as 12345678 for student and faculty IDs', async () => {
+    const made = await call('POST', '/api/admin/students', { token: adminToken, body: { batchYear: 2026, departmentId: 'dept_bit', rollFrom: 20, rollTo: 22, password: '12345678' } });
+    assert.equal(made.status, 201, JSON.stringify(made.data));
+    assert.equal(made.data.created.length, 3);
+    assert.ok(await login('26bit20@aiktc.ac.in', '12345678'));
+    assert.equal((await call('POST', '/api/admin/students', { token: adminToken, body: { batchYear: 2026, departmentId: 'dept_bit', rollFrom: 30, password: '1234' } })).status, 400);
+  });
+
+  it('reads answer keys written with option text, "Answer:" or a table, and files holding both questions and key', async () => {
+    const text = await upload('/api/question-banks/answer-key', facultyToken, 'Web Development MCQ Answer Key.pdf', fx('web-key-with-text.pdf'));
+    assert.deepEqual(text.data.answers, { 1: 'B', 2: 'C', 3: 'A', 4: 'D', 5: 'B' });
+    const table = await upload('/api/question-banks/answer-key', facultyToken, 'table.pdf', fx('web-key-table.pdf'));
+    assert.deepEqual(table.data.answers, { 1: 'B', 2: 'C', 3: 'A', 4: 'D' });
+    const both = await upload('/api/question-banks/answer-key', facultyToken, 'both.pdf', fx('questions-with-key.pdf'));
+    assert.deepEqual(both.data.answers, { 1: 'A', 2: 'A', 3: 'B' });
+  });
+
+  it('imports the questions and their answers from one PDF without turning key lines into questions', async () => {
+    const result = await upload('/api/question-banks/import', facultyToken, 'questions-with-key.pdf', fx('questions-with-key.pdf'));
+    assert.equal(result.status, 200, JSON.stringify(result.data));
+    assert.deepEqual(result.data.questions.map((question) => [question.questionText, question.options.length, question.correctAnswer]), [
+      ['What does HTML stand for?', 4, 'A'], ['Which tag creates a link?', 4, 'A'], ['CSS stands for?', 4, 'B'],
+    ]);
+  });
+
+  it('requires every MCQ to be answered and never shows marks or per-question marks to students', async () => {
+    const subjectId = 'sub_web';
+    const mcq = (n) => ({ questionText: `Pick ${n}`, type: 'MCQ', options: ['a', 'b', 'c', 'd'], correctAnswer: 'A', marks: 1 });
+    const created = await call('POST', '/api/faculty/assignments', { token: facultyToken, body: { title: 'All answers quiz', subjectId, deadline: new Date(Date.now() + 86400000).toISOString(), maximumMarks: 3, questions: [mcq(1), mcq(2), mcq(3)], studentIds: ['u_student'] } });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    const view = (await call('GET', `/api/students/assignments/${created.data.assignment.id}`, { token: studentToken })).data.assignment;
+    assert.doesNotMatch(JSON.stringify(view.questions), /Marks:/);
+    const [q1, q2, q3] = view.questions;
+    const partial = await call('POST', `/api/students/assignments/${view.id}/quiz-submit`, { token: studentToken, body: { answers: { [q1.id]: 'A', [q2.id]: 'B' } } });
+    assert.equal(partial.status, 400);
+    const blank = await call('POST', `/api/students/assignments/${view.id}/quiz-submit`, { token: studentToken, body: { answers: { [q1.id]: 'A', [q2.id]: '', [q3.id]: 'A' } } });
+    assert.equal(blank.status, 400);
+    const done = await call('POST', `/api/students/assignments/${view.id}/quiz-submit`, { token: studentToken, body: { answers: { [q1.id]: 'A', [q2.id]: 'B', [q3.id]: 'A' } } });
+    assert.equal(done.status, 201);
+    assert.equal(done.data.submission.marks, undefined);
+    assert.equal(done.data.submission.marksHidden, true);
+    const dashboard = (await call('GET', '/api/students/dashboard', { token: studentToken })).data;
+    assert.ok(dashboard.submissions.every((item) => !item.marksHidden || item.marks === undefined));
+  });
+
+  it('requires the MCQs of a mixed assignment to be answered too, and hides that score from students', async () => {
+    const created = await call('POST', '/api/faculty/assignments', { token: facultyToken, body: { title: 'Mixed paper', subjectId: 'sub_web', deadline: new Date(Date.now() + 86400000).toISOString(), maximumMarks: 5, questions: [{ questionText: 'Pick one', type: 'MCQ', options: ['a', 'b', 'c', 'd'], correctAnswer: 'B', marks: 1 }, { questionText: 'Explain', type: 'Long Answer', marks: 4 }], studentIds: ['u_student'] } });
+    assert.equal(created.status, 201);
+    const view = (await call('GET', `/api/students/assignments/${created.data.assignment.id}`, { token: studentToken })).data.assignment;
+    const send = (answers) => {
+      const form = new FormData();
+      form.append('file', new Blob([fx('questions.pdf')]), 'answers.pdf');
+      if (answers) form.append('answers', JSON.stringify(answers));
+      return fetch(`${base}/api/students/assignments/${view.id}/submit`, { method: 'POST', headers: { Authorization: `Bearer ${studentToken}` }, body: form }).then(async (response) => ({ status: response.status, data: await response.json() }));
+    };
+    assert.equal((await send(null)).status, 400);
+    const ok = await send({ [view.questions[0].id]: 'B' });
+    assert.equal(ok.status, 201, JSON.stringify(ok.data));
+    assert.doesNotMatch(JSON.stringify(ok.data), /mcqCorrect/);
+  });
+
+  it('keeps an assignment inside the batch of its subject', async () => {
+    const mine = (await call('GET', '/api/faculty/subjects', { token: facultyToken })).data.subjects;
+    assert.ok(mine.every((item) => item.academicYear), 'every subject reports its batch');
+    // 24bit14 is TY (sub_web). A student of another batch must be rejected for it.
+    const other = await call('POST', '/api/admin/students', { token: adminToken, body: { batchYear: 2026, departmentId: 'dept_bit', rollFrom: 70 } });
+    assert.equal(other.status, 201);
+    const outsider = other.data.created[0].id;
+    const body = { title: 'Wrong batch', subjectId: 'sub_web', deadline: new Date(Date.now() + 86400000).toISOString(), maximumMarks: 2, questions: [{ questionText: 'Q', type: 'Short Answer', marks: 2 }], studentIds: [outsider] };
+    assert.equal((await call('POST', '/api/faculty/assignments', { token: facultyToken, body })).status, 400);
+    const wholeClass = await call('POST', '/api/faculty/assignments', { token: facultyToken, body: { ...body, studentIds: [], targetClass: 'FY' } });
+    assert.equal(wholeClass.status, 201);
+    assert.ok(!wholeClass.data.assignment.studentIds.includes(outsider));
+  });
+
+  it('lets admin create one subject for several batches at once', async () => {
+    const result = await call('POST', '/api/admin/subjects', { token: adminToken, body: { name: 'Python', code: 'PY101', facultyId: 'u_faculty', departmentId: 'dept_bit', academicYears: ['FY', 'SY'] } });
+    assert.equal(result.status, 201, JSON.stringify(result.data));
+    assert.deepEqual(result.data.subjects.map((item) => item.academicYear), ['FY', 'SY']);
+    assert.equal((await call('POST', '/api/admin/subjects', { token: adminToken, body: { name: 'Python', code: 'PY101', facultyId: 'u_faculty', departmentId: 'dept_bit', academicYears: ['FY'] } })).status, 409);
+    const grouped = (await call('GET', '/api/faculty/subjects', { token: facultyToken })).data.subjects.map((item) => item.academicYear);
+    assert.deepEqual(grouped, [...grouped].sort((a, b) => ['FY', 'SY', 'TY'].indexOf(a) - ['FY', 'SY', 'TY'].indexOf(b)));
+  });
+
+  it('sends the doubt reply notification to the doubts page', async () => {
+    const assignments = (await call('GET', '/api/students/assignments', { token: studentToken })).data.assignments;
+    const quiz = assignments.find((item) => item.questions?.length);
+    const doubt = await call('POST', `/api/students/assignments/${quiz.id}/doubts`, { token: studentToken, body: { assignmentId: quiz.id, questionId: quiz.questions[0].id, message: 'Why?' } });
+    assert.equal(doubt.status, 201, JSON.stringify(doubt.data));
+    const id = doubt.data.doubt.id;
+    const reply = await call('PATCH', `/api/faculty/doubts/${id}`, { token: facultyToken, body: { reply: 'Because.' } });
+    assert.equal(reply.status, 200);
+    const notices = (await call('GET', '/api/notifications', { token: studentToken })).data.notifications;
+    assert.equal(notices.find((item) => item.title === 'Faculty replied to your doubt').link, '/student/doubts');
   });
 });
